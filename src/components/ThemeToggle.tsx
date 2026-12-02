@@ -15,7 +15,7 @@ export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
       onClick={onToggle}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-pressed={isDark}
-      className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-300 bg-white/80 px-3.5 text-xs font-medium text-slate-800 backdrop-blur-xl transition-all duration-300 hover:scale-105 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:border-teal-400 dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-slate-300 bg-white/80 px-3.5 py-2 text-xs font-medium text-slate-800 backdrop-blur-xl transition-all duration-300 hover:scale-105 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:border-teal-400 dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
     >
       {isDark ? (
         <>

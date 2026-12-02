@@ -18,13 +18,21 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+export function isDesktopPointerDevice(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return (
+    window.innerWidth >= 768 &&
+    window.matchMedia('(pointer: fine)').matches &&
+    !window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
 /**
- * Orchestrates all GSAP & ScrollTrigger animations across the portfolio:
- * 1. Hero entrance timeline + continuous subtle float + bouncing scroll cue
- * 2. Persistent 3D Constellation ScrollTrigger (shifts right, scales down, zooms camera out on scroll)
- * 3. Clip-path title reveals
- * 4. Staggered paragraph line reveals
- * 5. 3D perspective card pop-in reveals (rotateX: 20 -> 0, y: 100 -> 0)
+ * Orchestrates responsive GSAP & ScrollTrigger animations using gsap.matchMedia():
+ * - Desktop (>= 768px): Full Hero timeline, continuous float, ScrollTrigger 3D constellation
+ *   positioning, staggered line reveals, and 3D perspective card pop-ins.
+ * - Mobile (< 768px): Simple, lightweight opacity-only fade-ins with zero heavy 3D scroll
+ *   scrubs so animations never stall or lag on iOS/Android.
  */
 export function useScrollAnimations(
   containerRef: RefObject<HTMLElement | null>,
@@ -34,13 +42,20 @@ export function useScrollAnimations(
     if (typeof window === 'undefined' || !containerRef.current) return;
     if (prefersReducedMotion()) return;
 
-    const ctx = gsap.context(() => {
-      // 1. Hero Entrance Timeline
+    const mm = gsap.matchMedia(containerRef);
+
+    // DESKTOP (>= 768px): Full cinematic choreography
+    mm.add('(min-width: 768px)', () => {
+      scroll3DRef.current.offsetX = 1.95;
+      scroll3DRef.current.scale = 0.92;
+      scroll3DRef.current.cameraZ = 5.3;
+      scroll3DRef.current.rotationBoost = 0;
+
       gsap.from('[data-hero-stagger]', {
-        y: 60,
+        y: 44,
         opacity: 0,
-        duration: 1.0,
-        stagger: 0.12,
+        duration: 0.9,
+        stagger: 0.1,
         ease: 'power4.out',
         clearProps: 'transform,opacity',
       });
@@ -51,7 +66,7 @@ export function useScrollAnimations(
         repeat: -1,
         yoyo: true,
         ease: 'sine.inOut',
-        delay: 1.1,
+        delay: 1.0,
       });
 
       gsap.to('[data-scroll-bounce]', {
@@ -62,14 +77,10 @@ export function useScrollAnimations(
         ease: 'power1.inOut',
       });
 
-      // 2. ScrollTrigger driving the persistent 3D Constellation from Hero -> About/Experience
-      const isDesktop = window.innerWidth >= 1024;
-      const targetOffsetX = isDesktop ? 2.4 : 0.6;
-
       gsap.to(scroll3DRef.current, {
-        offsetX: targetOffsetX,
+        offsetX: 2.45,
         scale: 0.78,
-        cameraZ: 6.75,
+        cameraZ: 6.8,
         rotationBoost: Math.PI * 0.45,
         ease: 'none',
         scrollTrigger: {
@@ -82,60 +93,49 @@ export function useScrollAnimations(
         },
       });
 
-      // 3. Section Titles: Clip-Path + upward slide reveal
       const titles = gsap.utils.toArray<HTMLElement>('[data-reveal-title]');
       titles.forEach((title) => {
         gsap.fromTo(
           title,
+          { y: 32, opacity: 0 },
           {
-            clipPath: 'inset(0 100% 0 0)',
-            y: 36,
-            opacity: 0,
-          },
-          {
-            clipPath: 'inset(0 0% 0 0)',
             y: 0,
             opacity: 1,
-            duration: 0.95,
+            duration: 0.85,
             ease: 'power4.out',
-            clearProps: 'clipPath,transform',
+            clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: title,
-              start: 'top 86%',
+              start: 'top 88%',
               once: true,
             },
           }
         );
       });
 
-      // 4. Staggered Paragraph / List Line Reveals
       const lineGroups = gsap.utils.toArray<HTMLElement>('[data-reveal-lines]');
       lineGroups.forEach((group) => {
         const lines = group.querySelectorAll<HTMLElement>('[data-reveal-line]');
         const targets = lines.length > 0 ? lines : [group];
         gsap.fromTo(
           targets,
-          {
-            y: 38,
-            opacity: 0,
-          },
+          { y: 28, opacity: 0 },
           {
             y: 0,
             opacity: 1,
-            duration: 0.85,
-            stagger: 0.1,
-            ease: 'power4.out',
-            clearProps: 'transform',
+            duration: 0.75,
+            stagger: 0.08,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: group,
-              start: 'top 85%',
+              start: 'top 88%',
               once: true,
             },
           }
         );
       });
 
-      // 5. Glassmorphism Cards: 3D pop-in (y: 100, rotateX: 20 -> 0)
       const cardGroups = gsap.utils.toArray<HTMLElement>('[data-reveal-cards]');
       cardGroups.forEach((group) => {
         const cards = group.querySelectorAll<HTMLElement>('[data-reveal-card]');
@@ -143,9 +143,9 @@ export function useScrollAnimations(
         gsap.fromTo(
           targets,
           {
-            y: 90,
+            y: 64,
             opacity: 0,
-            rotateX: 18,
+            rotateX: 14,
             transformPerspective: 1000,
             transformOrigin: 'top center',
           },
@@ -153,52 +153,107 @@ export function useScrollAnimations(
             y: 0,
             opacity: 1,
             rotateX: 0,
-            duration: 0.9,
-            stagger: 0.14,
+            duration: 0.85,
+            stagger: 0.12,
             ease: 'power4.out',
-            clearProps: 'transform',
+            clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: group,
-              start: 'top 85%',
+              start: 'top 88%',
               once: true,
             },
           }
         );
       });
-    }, containerRef);
+    });
+
+    // MOBILE (< 768px): Lightweight opacity-only fade-ins & scaled background 3D
+    mm.add('(max-width: 767px)', () => {
+      scroll3DRef.current.offsetX = 0;
+      scroll3DRef.current.scale = 0.46;
+      scroll3DRef.current.cameraZ = 7.4;
+      scroll3DRef.current.rotationBoost = 0;
+
+      gsap.from('[data-hero-stagger]', {
+        opacity: 0,
+        duration: 0.45,
+        stagger: 0.06,
+        ease: 'power2.out',
+        clearProps: 'opacity',
+      });
+
+      const mobileTargets = gsap.utils.toArray<HTMLElement>(
+        '[data-reveal-title], [data-reveal-line], [data-reveal-card]'
+      );
+      mobileTargets.forEach((el) => {
+        gsap.fromTo(
+          el,
+          { opacity: 0 },
+          {
+            opacity: 1,
+            duration: 0.45,
+            ease: 'power2.out',
+            clearProps: 'opacity',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top 95%',
+              once: true,
+            },
+          }
+        );
+      });
+    });
+
+    // Recalculate ScrollTrigger positions on resize or mobile orientation change
+    let resizeTimer: number | undefined;
+    const handleResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        ScrollTrigger.refresh();
+      }, 150);
+    };
+
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
 
     return () => {
-      ctx.revert();
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+      mm.revert();
     };
   }, [containerRef, scroll3DRef]);
 }
 
 /**
- * Attaches a GSAP magnetic pull effect to a button/link, with optional
- * differential parallax motion on an inner text/icon element.
+ * Attaches a GSAP magnetic pull effect strictly on desktop fine-pointer devices.
  */
 export function useMagneticButton(
   buttonRef: RefObject<HTMLElement | null>,
   innerRef?: RefObject<HTMLElement | null>,
-  outerStrength = 0.32,
-  innerStrength = 0.52
+  outerStrength = 0.3,
+  innerStrength = 0.5
 ) {
   useEffect(() => {
     const el = buttonRef.current;
     if (!el || typeof window === 'undefined' || prefersReducedMotion()) return;
+    if (!window.matchMedia('(pointer: fine)').matches || window.innerWidth < 768) {
+      return;
+    }
 
-    const xTo = gsap.quickTo(el, 'x', { duration: 0.45, ease: 'expo.out' });
-    const yTo = gsap.quickTo(el, 'y', { duration: 0.45, ease: 'expo.out' });
+    const xTo = gsap.quickTo(el, 'x', { duration: 0.4, ease: 'expo.out' });
+    const yTo = gsap.quickTo(el, 'y', { duration: 0.4, ease: 'expo.out' });
 
     const innerEl = innerRef?.current ?? null;
     const innerXTo = innerEl
-      ? gsap.quickTo(innerEl, 'x', { duration: 0.4, ease: 'expo.out' })
+      ? gsap.quickTo(innerEl, 'x', { duration: 0.35, ease: 'expo.out' })
       : null;
     const innerYTo = innerEl
-      ? gsap.quickTo(innerEl, 'y', { duration: 0.4, ease: 'expo.out' })
+      ? gsap.quickTo(innerEl, 'y', { duration: 0.35, ease: 'expo.out' })
       : null;
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !window.matchMedia('(pointer: fine)').matches) return;
       const rect = el.getBoundingClientRect();
       const relX = e.clientX - (rect.left + rect.width / 2);
       const relY = e.clientY - (rect.top + rect.height / 2);

@@ -44,7 +44,7 @@ export function Contact() {
       id="contact"
       data-section="contact"
       aria-labelledby="contact-heading"
-      className="flex min-h-[85vh] items-center bg-transparent py-24 sm:py-32"
+      className="flex min-h-[85dvh] items-center bg-transparent py-24 sm:py-32"
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto">
@@ -84,7 +84,7 @@ export function Contact() {
                 <button
                   type="button"
                   onClick={() => void handleCopy('email', PROFILE.email)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-1.5 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {copiedId === 'email' ? (
                     <>
@@ -114,7 +114,7 @@ export function Contact() {
                 <a
                   ref={phoneLinkRef}
                   href={`tel:${PROFILE.phone}`}
-                  className="mt-3 inline-flex items-center gap-2 font-display text-xl font-bold tabular-nums text-slate-950 transition-colors duration-300 hover:text-teal-700 dark:text-white dark:hover:text-[#00FFA3] sm:text-2xl"
+                  className="mt-3 inline-flex min-h-[44px] items-center gap-2 font-display text-xl font-bold tabular-nums text-slate-950 transition-colors duration-300 hover:text-teal-700 dark:text-white dark:hover:text-[#00FFA3] sm:text-2xl"
                 >
                   <span>{PROFILE.phone}</span>
                   <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -125,7 +125,7 @@ export function Contact() {
                 <button
                   type="button"
                   onClick={() => void handleCopy('phone', PROFILE.phone)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-1.5 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {copiedId === 'phone' ? (
                     <>
@@ -161,7 +161,7 @@ export function Contact() {
                 <button
                   type="button"
                   onClick={() => void handleCopy('location', PROFILE.location)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-1.5 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-all duration-300 hover:border-teal-500 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 dark:border-white/20 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {copiedId === 'location' ? (
                     <>

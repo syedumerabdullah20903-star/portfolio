@@ -13,13 +13,25 @@ export function CustomCursor({ is3DNodeHovered = false }: CustomCursorProps) {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const finePointer = window.matchMedia('(pointer: fine)').matches;
-    if (!finePointer || prefersReducedMotion()) return;
 
-    setEnabled(true);
-    document.body.classList.add('has-custom-cursor');
+    const updateAvailability = () => {
+      const finePointer = window.matchMedia('(pointer: fine)').matches;
+      const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+      const allow = finePointer && !coarsePointer && window.innerWidth >= 768 && !prefersReducedMotion();
+
+      setEnabled(allow);
+      if (allow) {
+        document.body.classList.add('has-custom-cursor');
+      } else {
+        document.body.classList.remove('has-custom-cursor');
+      }
+    };
+
+    updateAvailability();
+    window.addEventListener('resize', updateAvailability);
 
     return () => {
+      window.removeEventListener('resize', updateAvailability);
       document.body.classList.remove('has-custom-cursor');
     };
   }, []);
@@ -33,6 +45,7 @@ export function CustomCursor({ is3DNodeHovered = false }: CustomCursorProps) {
     const yTo = gsap.quickTo(el, 'y', { duration: 0.16, ease: 'power3.out' });
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !window.matchMedia('(pointer: fine)').matches) return;
       gsap.to(el, { opacity: 1, duration: 0.2, overwrite: 'auto' });
       xTo(e.clientX);
       yTo(e.clientY);
@@ -61,7 +74,7 @@ export function CustomCursor({ is3DNodeHovered = false }: CustomCursorProps) {
 
     const scaled = isPointerHovered || is3DNodeHovered;
     gsap.to(el, {
-      scale: scaled ? 2.75 : 1,
+      scale: scaled ? 2.4 : 1,
       duration: 0.25,
       ease: 'power3.out',
     });
@@ -73,7 +86,7 @@ export function CustomCursor({ is3DNodeHovered = false }: CustomCursorProps) {
     <div
       ref={cursorRef}
       aria-hidden="true"
-      className="pointer-events-none fixed top-0 left-0 z-[100] h-4 w-4 rounded-full bg-white mix-blend-difference"
+      className="pointer-events-none fixed top-0 left-0 z-[100] h-4 w-4 rounded-full border border-teal-400/80 bg-teal-400/15"
     />
   );
 }

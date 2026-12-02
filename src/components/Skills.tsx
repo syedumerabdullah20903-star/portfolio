@@ -6,7 +6,7 @@ export function Skills() {
       id="skills"
       data-section="skills"
       aria-labelledby="skills-heading"
-      className="flex min-h-screen items-center bg-transparent py-24 sm:py-32"
+      className="flex min-h-[100dvh] items-center bg-transparent py-24 sm:py-32"
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto max-w-4xl">

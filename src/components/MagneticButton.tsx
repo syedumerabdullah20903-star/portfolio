@@ -9,24 +9,27 @@ interface MagneticButtonProps {
 }
 
 /**
- * Reusable GSAP magnetic wrapper that pulls toward the pointer on hover
- * and snaps back with an elastic spring when the pointer leaves.
+ * Reusable GSAP magnetic wrapper active exclusively on desktop fine-pointer devices (width > 768px).
  */
 export function MagneticButton({
   children,
   className = '',
-  strength = 0.38,
+  strength = 0.36,
 }: MagneticButtonProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el || typeof window === 'undefined' || prefersReducedMotion()) return;
+    if (!window.matchMedia('(pointer: fine)').matches || window.innerWidth < 768) {
+      return;
+    }
 
     const xTo = gsap.quickTo(el, 'x', { duration: 0.35, ease: 'power3.out' });
     const yTo = gsap.quickTo(el, 'y', { duration: 0.35, ease: 'power3.out' });
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !window.matchMedia('(pointer: fine)').matches) return;
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       const relX = e.clientX - (rect.left + rect.width / 2);

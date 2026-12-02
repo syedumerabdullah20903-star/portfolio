@@ -39,9 +39,11 @@ function detectSoftwareWebGL(): boolean {
 function CentralDistortingCore({
   reducedMotion,
   isDark,
+  isMobile,
 }: {
   reducedMotion: boolean;
   isDark: boolean;
+  isMobile: boolean;
 }) {
   const wireframeRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
@@ -65,12 +67,12 @@ function CentralDistortingCore({
   return (
     <group>
       <mesh>
-        <icosahedronGeometry args={[0.52, 4]} />
+        <icosahedronGeometry args={[0.52, isMobile ? 2 : 4]} />
         <MeshDistortMaterial
           color="#0F766E"
           emissive={accent}
           emissiveIntensity={isDark ? 1.45 : 0.7}
-          distort={reducedMotion ? 0 : 0.4}
+          distort={reducedMotion ? 0 : isMobile ? 0.28 : 0.4}
           speed={reducedMotion ? 0 : 2.1}
           roughness={0.18}
           metalness={0.45}
@@ -94,7 +96,7 @@ function CentralDistortingCore({
       </mesh>
 
       <mesh ref={ringRef} rotation={[Math.PI * 0.38, 0, 0]}>
-        <torusGeometry args={[0.92, 0.009, 12, 64]} />
+        <torusGeometry args={[0.92, 0.009, isMobile ? 8 : 12, isMobile ? 32 : 64]} />
         <meshBasicMaterial
           color={wireAccent}
           transparent
@@ -112,6 +114,7 @@ interface EnergyNodeProps {
   isHovered: boolean;
   isConnectedToHovered: boolean;
   reducedMotion: boolean;
+  isMobile: boolean;
   isDark: boolean;
   onHover: (index: number | null) => void;
 }
@@ -122,6 +125,7 @@ function EnergyNode({
   isHovered,
   isConnectedToHovered,
   reducedMotion,
+  isMobile,
   isDark,
   onHover,
 }: EnergyNodeProps) {
@@ -177,27 +181,29 @@ function EnergyNode({
 
   return (
     <group position={node.position}>
-      <mesh
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          onHover(index);
-        }}
-        onPointerOut={(e) => {
-          e.stopPropagation();
-          onHover(null);
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onHover(isHovered ? null : index);
-        }}
-      >
-        <sphereGeometry args={[0.3, 10, 10]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
+      {!isMobile && (
+        <mesh
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            onHover(index);
+          }}
+          onPointerOut={(e) => {
+            e.stopPropagation();
+            onHover(null);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onHover(isHovered ? null : index);
+          }}
+        >
+          <sphereGeometry args={[0.3, 10, 10]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
 
       <group ref={orbGroupRef}>
         <mesh>
-          <sphereGeometry args={[baseRadius, 20, 20]} />
+          <sphereGeometry args={[baseRadius, isMobile ? 10 : 20, isMobile ? 10 : 20]} />
           <meshStandardMaterial
             color={nodeColor}
             emissive={glowColor}
@@ -209,7 +215,7 @@ function EnergyNode({
         </mesh>
 
         <mesh>
-          <sphereGeometry args={[baseRadius * 1.65, 16, 16]} />
+          <sphereGeometry args={[baseRadius * 1.65, isMobile ? 8 : 16, isMobile ? 8 : 16]} />
           <meshBasicMaterial
             color={glowColor}
             transparent
@@ -220,7 +226,7 @@ function EnergyNode({
         </mesh>
 
         <mesh ref={ringRef} rotation={[Math.PI * 0.35, 0, 0]}>
-          <ringGeometry args={[baseRadius * 1.85, baseRadius * 2.05, 24]} />
+          <ringGeometry args={[baseRadius * 1.85, baseRadius * 2.05, isMobile ? 14 : 24]} />
           <meshBasicMaterial
             color={isHovered ? glowColor : nodeColor}
             transparent
@@ -231,7 +237,7 @@ function EnergyNode({
         </mesh>
       </group>
 
-      {isHovered && (
+      {!isMobile && isHovered && (
         <Html position={[0, baseRadius * 2.3 + 0.14, 0]} center zIndexRange={[20, 0]}>
           <div className="pointer-events-none flex flex-col items-center select-none">
             <div className="rounded-lg border border-teal-400/50 bg-[#0B0F19]/95 px-3 py-1.5 text-center shadow-2xl whitespace-nowrap">
@@ -315,6 +321,7 @@ function DataPackets({
 interface ConstellationSceneProps {
   reducedMotion: boolean;
   isSoftwareGl: boolean;
+  isMobile: boolean;
   isDark: boolean;
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
   scroll3DRef: React.MutableRefObject<Scroll3DState>;
@@ -325,6 +332,7 @@ interface ConstellationSceneProps {
 function ConstellationScene({
   reducedMotion,
   isSoftwareGl,
+  isMobile,
   isDark,
   pointerRef,
   scroll3DRef,
@@ -335,7 +343,9 @@ function ConstellationScene({
   const rootGroupRef = useRef<THREE.Group>(null);
   const autoSpinGroupRef = useRef<THREE.Group>(null);
   const entranceDoneRef = useRef(false);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+
+  const effectiveMobile = isMobile || size.width < 768;
 
   const { edgePairs, baseEdgeGeometry } = useMemo(() => {
     const pairs: Array<[number, number]> = [];
@@ -410,10 +420,12 @@ function ConstellationScene({
     };
   }, [activeEdgeGeometry]);
 
-  // GSAP Hero 3D Entrance: Camera flies from Z: 15 -> Z: 5 while constellation scales 0 -> 1
+  // Responsive GSAP Hero 3D Entrance
   useEffect(() => {
-    if (reducedMotion) {
-      camera.position.set(0, 0, 5);
+    const targetZ = effectiveMobile ? 7.4 : 5.3;
+
+    if (reducedMotion || effectiveMobile) {
+      camera.position.set(0, 0, targetZ);
       if (rootGroupRef.current) {
         rootGroupRef.current.scale.setScalar(1);
       }
@@ -435,8 +447,8 @@ function ConstellationScene({
     tl.to(
       camera.position,
       {
-        z: 5,
-        duration: 1.65,
+        z: targetZ,
+        duration: 1.5,
         ease: 'power4.out',
       },
       0
@@ -449,7 +461,7 @@ function ConstellationScene({
           x: 1,
           y: 1,
           z: 1,
-          duration: 1.4,
+          duration: 1.35,
           ease: 'expo.out',
         },
         0.1
@@ -459,7 +471,7 @@ function ConstellationScene({
     return () => {
       tl.kill();
     };
-  }, [camera, reducedMotion]);
+  }, [camera, reducedMotion, effectiveMobile]);
 
   const connectedSet = useMemo(() => {
     const set = new Set<number>();
@@ -475,17 +487,27 @@ function ConstellationScene({
     const dt = Math.min(delta, 0.05);
     const { offsetX, scale, cameraZ, rotationBoost } = scroll3DRef.current;
 
-    // 1. ScrollTrigger-driven shift to right side, scale down, and rotation boost
+    const desiredX = effectiveMobile ? 0 : offsetX;
+    const desiredScale = effectiveMobile ? 0.48 : scale;
+    const desiredY = effectiveMobile ? 0.4 : 0;
+    const desiredCamZ = effectiveMobile ? 7.4 : cameraZ;
+
     if (scrollTransformRef.current) {
       scrollTransformRef.current.position.x = THREE.MathUtils.damp(
         scrollTransformRef.current.position.x,
-        offsetX,
+        desiredX,
+        4.5,
+        dt
+      );
+      scrollTransformRef.current.position.y = THREE.MathUtils.damp(
+        scrollTransformRef.current.position.y,
+        desiredY,
         4.5,
         dt
       );
       const nextScrollScale = THREE.MathUtils.damp(
         scrollTransformRef.current.scale.x,
-        scale,
+        desiredScale,
         4.5,
         dt
       );
@@ -494,9 +516,8 @@ function ConstellationScene({
 
     if (reducedMotion) return;
 
-    // 2. Auto-rotate entire constellation on Y-axis + scroll boost
     if (autoSpinGroupRef.current) {
-      const spinSpeed = hoveredIndex !== null ? 0.04 : 0.14;
+      const spinSpeed = hoveredIndex !== null ? 0.04 : effectiveMobile ? 0.09 : 0.14;
       autoSpinGroupRef.current.rotation.y += dt * spinSpeed;
       autoSpinGroupRef.current.rotation.x = THREE.MathUtils.damp(
         autoSpinGroupRef.current.rotation.x,
@@ -506,10 +527,10 @@ function ConstellationScene({
       );
     }
 
-    // 3. Mouse parallax tilt on the 3D constellation
-    if (rootGroupRef.current) {
-      const targetRotY = pointerRef.current.x * 0.32 + rotationBoost;
-      const targetRotX = -pointerRef.current.y * 0.24;
+    // Mouse parallax tilt strictly on desktop (> 768px)
+    if (rootGroupRef.current && !effectiveMobile) {
+      const targetRotY = pointerRef.current.x * 0.28 + rotationBoost;
+      const targetRotX = -pointerRef.current.y * 0.2;
       rootGroupRef.current.rotation.y = THREE.MathUtils.damp(
         rootGroupRef.current.rotation.y,
         targetRotY,
@@ -524,13 +545,12 @@ function ConstellationScene({
       );
     }
 
-    // 4. Camera subtle zoom-out on scroll + mouse parallax
     if (entranceDoneRef.current) {
-      const targetCamX = pointerRef.current.x * 0.32;
-      const targetCamY = pointerRef.current.y * 0.22;
+      const targetCamX = effectiveMobile ? 0 : pointerRef.current.x * 0.28;
+      const targetCamY = effectiveMobile ? 0 : pointerRef.current.y * 0.2;
       camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 3.5, dt);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 3.5, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, cameraZ, 3.5, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamZ, 3.5, dt);
       camera.lookAt(0, 0, 0);
     }
   });
@@ -538,39 +558,43 @@ function ConstellationScene({
   return (
     <>
       <ambientLight intensity={isDark ? 0.28 : 0.65} color="#8892B0" />
-      <pointLight position={[0, 0, 0]} intensity={isDark ? 2.8 : 1.4} distance={9} color="#00FFA3" />
-      <pointLight position={[3, 2, 3]} intensity={1.1} color="#2DD4BF" />
+      <pointLight position={[0, 0, 0]} intensity={isDark ? 2.6 : 1.4} distance={9} color="#00FFA3" />
+      <pointLight position={[3, 2, 3]} intensity={1.0} color="#2DD4BF" />
       <directionalLight position={[-4, 5, 4]} intensity={0.85} color="#FFFFFF" />
 
       {isDark && (
         <Stars
           radius={26}
           depth={24}
-          count={1100}
-          factor={2.4}
+          count={effectiveMobile ? 350 : 1000}
+          factor={2.2}
           saturation={0}
           fade
-          speed={reducedMotion ? 0 : 0.45}
+          speed={reducedMotion ? 0 : 0.4}
         />
       )}
       <Sparkles
-        count={150}
+        count={effectiveMobile ? 45 : 140}
         scale={[7.5, 5.5, 6]}
-        size={2.1}
+        size={effectiveMobile ? 1.5 : 2.1}
         speed={reducedMotion ? 0 : 0.35}
-        opacity={isDark ? 0.65 : 0.45}
+        opacity={isDark ? 0.6 : 0.4}
         color={isDark ? '#2DD4BF' : '#0D9488'}
       />
 
       <group ref={scrollTransformRef}>
         <group ref={rootGroupRef}>
           <Float
-            speed={reducedMotion ? 0 : 1.6}
-            rotationIntensity={reducedMotion ? 0 : 0.22}
-            floatIntensity={reducedMotion ? 0 : 0.5}
+            speed={reducedMotion ? 0 : 1.5}
+            rotationIntensity={reducedMotion || effectiveMobile ? 0 : 0.2}
+            floatIntensity={reducedMotion ? 0 : effectiveMobile ? 0.25 : 0.45}
           >
             <group ref={autoSpinGroupRef}>
-              <CentralDistortingCore reducedMotion={reducedMotion} isDark={isDark} />
+              <CentralDistortingCore
+                reducedMotion={reducedMotion}
+                isDark={isDark}
+                isMobile={effectiveMobile}
+              />
 
               <lineSegments geometry={baseEdgeGeometry}>
                 <lineBasicMaterial
@@ -605,6 +629,7 @@ function ConstellationScene({
                   isHovered={hoveredIndex === idx}
                   isConnectedToHovered={connectedSet.has(idx)}
                   reducedMotion={reducedMotion}
+                  isMobile={effectiveMobile}
                   isDark={isDark}
                   onHover={onHover}
                 />
@@ -614,13 +639,13 @@ function ConstellationScene({
         </group>
       </group>
 
-      {isDark && !isSoftwareGl && (
+      {isDark && !isSoftwareGl && !effectiveMobile && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
             luminanceThreshold={0.9}
             luminanceSmoothing={0.25}
-            intensity={1.15}
+            intensity={1.1}
           />
           <Vignette eskil={false} offset={0.2} darkness={0.55} />
         </EffectComposer>
@@ -640,7 +665,7 @@ function StaticNetworkFallback({
     <div className="relative flex h-full w-full items-center justify-center p-6">
       <svg
         viewBox="-220 -180 440 360"
-        className="h-full max-h-[420px] w-full max-w-[480px]"
+        className="h-full max-h-[380px] w-full max-w-[440px]"
         role="img"
         aria-label="Holographic Financial Constellation"
       >
@@ -715,24 +740,44 @@ export default function HeroCanvas({
 }: HeroCanvasProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
   const pointerRef = useRef({ x: 0, y: 0 });
   const isDark = theme === 'dark';
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReducedMotion(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    if (typeof window === 'undefined') return;
+    const checkViewport = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (mq) {
+      setReducedMotion(mq.matches);
+      const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+      mq.addEventListener('change', onChange);
+      return () => {
+        window.removeEventListener('resize', checkViewport);
+        mq.removeEventListener('change', onChange);
+      };
+    }
+    return () => window.removeEventListener('resize', checkViewport);
   }, []);
 
-  // Track global pointer for continuous 3D parallax even when hovering over 2D sections
+  // Track pointer strictly on desktop fine-pointer devices
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    if (!window.matchMedia('(pointer: fine)').matches || window.innerWidth < 768) {
+      return;
+    }
+
     const onWindowMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !window.matchMedia('(pointer: fine)').matches) return;
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
       pointerRef.current.x = (e.clientX / w) * 2 - 1;
@@ -740,7 +785,7 @@ export default function HeroCanvas({
     };
     window.addEventListener('pointermove', onWindowMove);
     return () => window.removeEventListener('pointermove', onWindowMove);
-  }, []);
+  }, [isMobile]);
 
   const handleHover = (idx: number | null) => {
     setHoveredIndex(idx);
@@ -749,7 +794,7 @@ export default function HeroCanvas({
 
   return (
     <div
-      className={`fixed inset-0 z-0 h-screen w-full transition-colors duration-300 ${
+      className={`fixed inset-0 z-0 h-[100dvh] w-full transition-colors duration-300 pointer-events-none md:pointer-events-auto touch-pan-y ${
         isDark
           ? 'bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-teal-900/20 via-[#050505] to-[#050505]'
           : 'bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-teal-100/60 via-[#F8FAFC] to-[#F1F5F9]'
@@ -760,10 +805,11 @@ export default function HeroCanvas({
         <StaticNetworkFallback hoveredIndex={hoveredIndex} onHover={handleHover} />
       ) : (
         <Canvas
-          dpr={isSoftwareGl ? 1 : [1, 2]}
-          camera={{ position: [0, 0, 15], fov: 44, near: 0.1, far: 60 }}
+          dpr={isSoftwareGl ? 1 : [1, 1.5]}
+          camera={{ position: [0, 0, isMobile ? 7.4 : 15], fov: isMobile ? 38 : 44, near: 0.1, far: 60 }}
+          style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
           gl={{
-            antialias: !isSoftwareGl,
+            antialias: !isSoftwareGl && !isMobile,
             powerPreference: 'high-performance',
             alpha: true,
           }}
@@ -781,6 +827,7 @@ export default function HeroCanvas({
           <ConstellationScene
             reducedMotion={reducedMotion}
             isSoftwareGl={isSoftwareGl}
+            isMobile={isMobile}
             isDark={isDark}
             pointerRef={pointerRef}
             scroll3DRef={scroll3DRef}

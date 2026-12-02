@@ -19,79 +19,101 @@ export function About() {
   useEffect(() => {
     if (typeof window === 'undefined' || prefersReducedMotion()) return;
 
-    const ctx = gsap.context(() => {
-      // 1. Scroll Reveal: Scale portrait from 0.8 -> 1 and fade in on scroll
+    const mm = gsap.matchMedia(sectionRef);
+    let cleanupListeners: (() => void) | undefined;
+
+    // Desktop (>= 768px): Full scroll scale, infinite float, and mouse 3D tilt
+    mm.add('(min-width: 768px)', () => {
       if (revealWrapperRef.current) {
         gsap.fromTo(
           revealWrapperRef.current,
-          { scale: 0.8, opacity: 0 },
+          { scale: 0.85, opacity: 0 },
           {
             scale: 1,
             opacity: 1,
-            duration: 0.95,
+            duration: 0.9,
             ease: 'power4.out',
+            clearProps: 'transform,opacity',
             scrollTrigger: {
               trigger: sectionRef.current,
-              start: 'top 78%',
+              start: 'top 80%',
               once: true,
             },
           }
         );
       }
 
-      // 2. Continuous Holographic Floating Effect
       if (floatWrapperRef.current) {
         gsap.to(floatWrapperRef.current, {
-          y: '-=15',
+          y: '-=14',
           duration: 3,
           repeat: -1,
           yoyo: true,
           ease: 'sine.inOut',
         });
       }
-    }, sectionRef);
 
-    // 3. Smooth Mouse 3D Parallax Tilt using gsap.quickTo
-    const tiltEl = tiltCardRef.current;
-    let cleanupListeners: (() => void) | undefined;
+      const tiltEl = tiltCardRef.current;
+      if (tiltEl && window.matchMedia('(pointer: fine)').matches) {
+        gsap.set(tiltEl, { transformPerspective: 900, transformStyle: 'preserve-3d' });
+        const rotateXTo = gsap.quickTo(tiltEl, 'rotateX', {
+          duration: 0.45,
+          ease: 'power3.out',
+        });
+        const rotateYTo = gsap.quickTo(tiltEl, 'rotateY', {
+          duration: 0.45,
+          ease: 'power3.out',
+        });
 
-    if (tiltEl) {
-      gsap.set(tiltEl, { transformPerspective: 900, transformStyle: 'preserve-3d' });
-      const rotateXTo = gsap.quickTo(tiltEl, 'rotateX', {
-        duration: 0.45,
-        ease: 'power3.out',
-      });
-      const rotateYTo = gsap.quickTo(tiltEl, 'rotateY', {
-        duration: 0.45,
-        ease: 'power3.out',
-      });
+        const handlePointerMove = (e: PointerEvent) => {
+          if (e.pointerType !== 'mouse' || !window.matchMedia('(pointer: fine)').matches) return;
+          const rect = tiltEl.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+          const nx = (e.clientX - rect.left) / rect.width - 0.5;
+          const ny = (e.clientY - rect.top) / rect.height - 0.5;
+          rotateYTo(nx * 16);
+          rotateXTo(-ny * 16);
+        };
 
-      const handlePointerMove = (e: PointerEvent) => {
-        const rect = tiltEl.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return;
-        const nx = (e.clientX - rect.left) / rect.width - 0.5;
-        const ny = (e.clientY - rect.top) / rect.height - 0.5;
-        rotateYTo(nx * 18);
-        rotateXTo(-ny * 18);
-      };
+        const handlePointerLeave = () => {
+          rotateXTo(0);
+          rotateYTo(0);
+        };
 
-      const handlePointerLeave = () => {
-        rotateXTo(0);
-        rotateYTo(0);
-      };
+        tiltEl.addEventListener('pointermove', handlePointerMove);
+        tiltEl.addEventListener('pointerleave', handlePointerLeave);
 
-      tiltEl.addEventListener('pointermove', handlePointerMove);
-      tiltEl.addEventListener('pointerleave', handlePointerLeave);
+        cleanupListeners = () => {
+          tiltEl.removeEventListener('pointermove', handlePointerMove);
+          tiltEl.removeEventListener('pointerleave', handlePointerLeave);
+        };
+      }
+    });
 
-      cleanupListeners = () => {
-        tiltEl.removeEventListener('pointermove', handlePointerMove);
-        tiltEl.removeEventListener('pointerleave', handlePointerLeave);
-      };
-    }
+    // Mobile (< 768px): Lightweight opacity-only fade-in, no floating loop or mouse listeners
+    mm.add('(max-width: 767px)', () => {
+      if (revealWrapperRef.current) {
+        gsap.fromTo(
+          revealWrapperRef.current,
+          { opacity: 0 },
+          {
+            opacity: 1,
+            duration: 0.45,
+            ease: 'power2.out',
+            clearProps: 'opacity',
+            scrollTrigger: {
+              trigger: revealWrapperRef.current,
+              start: 'top 92%',
+              once: true,
+            },
+          }
+        );
+      }
+    });
 
     return () => {
       cleanupListeners?.();
-      ctx.revert();
+      mm.revert();
     };
   }, []);
 
@@ -101,12 +123,15 @@ export function About() {
       id="about"
       data-section="about"
       aria-labelledby="about-heading"
-      className="flex min-h-screen items-center bg-transparent py-24 sm:py-32"
+      className="flex min-h-[100dvh] items-center bg-transparent py-20 sm:py-28"
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto grid max-w-4xl grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-          {/* Left / Top on mobile: Holographic Floating Portrait */}
-          <div ref={revealWrapperRef} className="mx-auto w-full max-w-[290px] lg:col-span-5 lg:max-w-none">
+          {/* Holographic Floating Portrait */}
+          <div
+            ref={revealWrapperRef}
+            className="mx-auto w-full max-w-[260px] sm:max-w-[290px] lg:col-span-5 lg:max-w-none"
+          >
             <div ref={floatWrapperRef}>
               <div
                 ref={tiltCardRef}
@@ -119,10 +144,9 @@ export function About() {
                     alt={`${PROFILE.name} portrait`}
                     className="h-full w-full object-cover object-top grayscale-[20%] contrast-[110%] brightness-[90%] [mask-image:radial-gradient(circle_at_50%_42%,black_44%,transparent_94%)] [-webkit-mask-image:radial-gradient(circle_at_50%_42%,black_44%,transparent_94%)]"
                   />
-                  {/* Subtle teal holographic tint & edge vignette dissolving studio backdrop */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-teal-500/20 mix-blend-overlay"
+                    className="pointer-events-none absolute inset-0 bg-teal-500/10"
                   />
                   <div
                     aria-hidden="true"
@@ -133,7 +157,7 @@ export function About() {
             </div>
           </div>
 
-          {/* Right: Editorial Summary + Education & Languages */}
+          {/* Editorial Summary + Education & Languages */}
           <div className="lg:col-span-7">
             <p className="font-mono text-xs tracking-wider text-teal-700 uppercase dark:text-teal-400">
               Profile
@@ -141,12 +165,12 @@ export function About() {
             <h2
               id="about-heading"
               data-reveal-title
-              className="mt-2 font-display text-4xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-5xl"
+              className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-5xl"
             >
               About
             </h2>
 
-            <div data-reveal-lines className="mt-6 space-y-5">
+            <div data-reveal-lines className="mt-5 space-y-5">
               <p
                 data-reveal-line
                 className="text-base leading-relaxed text-slate-700 dark:text-slate-300 md:text-lg"
@@ -158,7 +182,7 @@ export function About() {
             <div data-reveal-cards className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div
                 data-reveal-card
-                className="rounded-2xl border border-slate-200/80 bg-white/75 p-6 shadow-2xl backdrop-blur-xl transition-all duration-300 hover:border-teal-500/50 hover:shadow-[0_0_30px_rgba(20,184,166,0.15)] dark:border-white/10 dark:bg-white/[0.03]"
+                className="rounded-2xl border border-slate-200/80 bg-white/80 p-6 shadow-2xl backdrop-blur-xl transition-all duration-300 hover:border-teal-500/50 hover:shadow-[0_0_30px_rgba(20,184,166,0.15)] dark:border-white/10 dark:bg-white/[0.04]"
               >
                 <p className="font-mono text-xs text-teal-700 dark:text-teal-400">
                   Education
@@ -174,7 +198,7 @@ export function About() {
 
               <div
                 data-reveal-card
-                className="rounded-2xl border border-slate-200/80 bg-white/75 p-6 shadow-2xl backdrop-blur-xl transition-all duration-300 hover:border-teal-500/50 hover:shadow-[0_0_30px_rgba(20,184,166,0.15)] dark:border-white/10 dark:bg-white/[0.03]"
+                className="rounded-2xl border border-slate-200/80 bg-white/80 p-6 shadow-2xl backdrop-blur-xl transition-all duration-300 hover:border-teal-500/50 hover:shadow-[0_0_30px_rgba(20,184,166,0.15)] dark:border-white/10 dark:bg-white/[0.04]"
               >
                 <p className="font-mono text-xs text-teal-700 dark:text-teal-400">
                   Languages

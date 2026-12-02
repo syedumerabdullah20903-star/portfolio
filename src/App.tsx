@@ -18,6 +18,34 @@ import { usePortfolioStorage } from './hooks/useLocalStorage';
 import { useScrollAnimations, type Scroll3DState } from './hooks/useScrollAnimations';
 
 const LazyHeroCanvas = lazy(() => import('./components/HeroCanvas'));
+const LazyBarChart3D = lazy(() =>
+  import('./components/BarChart3D').then((m) => ({ default: m.BarChart3D }))
+);
+const LazyRiskMatrix3D = lazy(() =>
+  import('./components/RiskMatrix3D').then((m) => ({ default: m.RiskMatrix3D }))
+);
+const LazyWaveform3D = lazy(() =>
+  import('./components/Waveform3D').then((m) => ({ default: m.Waveform3D }))
+);
+const LazyMacroGrid3D = lazy(() =>
+  import('./components/MacroGrid3D').then((m) => ({ default: m.MacroGrid3D }))
+);
+const LazyMicroRing3D = lazy(() =>
+  import('./components/MicroRing3D').then((m) => ({ default: m.MicroRing3D }))
+);
+const LazyNeuralNetwork3D = lazy(() =>
+  import('./components/NeuralNetwork3D').then((m) => ({ default: m.NeuralNetwork3D }))
+);
+
+function SectionVizFallback() {
+  return (
+    <section className="flex min-h-[100dvh] items-center py-16 sm:py-24">
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="h-[50vh] w-full rounded-2xl border border-white/10 bg-[#05080F]/80 lg:h-[480px]" />
+      </div>
+    </section>
+  );
+}
 
 const SECTION_IDS: readonly SectionId[] = [
   'hero',
@@ -33,9 +61,9 @@ export default function App() {
   const [is3DNodeHovered, setIs3DNodeHovered] = useState(false);
 
   const scroll3DRef = useRef<Scroll3DState>({
-    offsetX: 0,
-    scale: 1,
-    cameraZ: 5,
+    offsetX: 1.95,
+    scale: 0.92,
+    cameraZ: 5.3,
     rotationBoost: 0,
   });
 
@@ -86,14 +114,14 @@ export default function App() {
   return (
     <div
       ref={appRef}
-      className="relative min-h-screen text-[#0F172A] transition-colors duration-300 dark:text-slate-100"
+      className="relative min-h-[100dvh] touch-pan-y text-[#0F172A] transition-colors duration-300 dark:text-slate-100"
     >
-      {/* Persistent Sticky/Fixed Full-Viewport 3D Constellation Background */}
+      {/* Persistent Full-Viewport 3D Constellation Background */}
       <Suspense
         fallback={
           <div
             aria-hidden="true"
-            className="fixed inset-0 z-0 h-screen w-full bg-[#F8FAFC] dark:bg-[#050505]"
+            className="fixed inset-0 z-0 h-[100dvh] w-full bg-[#F8FAFC] dark:bg-[#050505]"
           />
         }
       >
@@ -104,24 +132,53 @@ export default function App() {
         />
       </Suspense>
 
+      {/* Readability gradient overlay ensuring crisp contrast over 3D nodes */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-10 bg-gradient-to-b from-[#F8FAFC]/80 via-[#F8FAFC]/60 to-[#F8FAFC]/85 dark:from-[#050505]/75 dark:via-[#050505]/55 dark:to-[#050505]/80 md:bg-gradient-to-r md:from-[#F8FAFC]/90 md:via-[#F8FAFC]/55 md:to-transparent dark:md:from-[#050505]/88 dark:md:via-[#050505]/50 dark:md:to-transparent"
+      />
+
       {/* Custom GSAP Circular Cursor (Desktop fine-pointer only) */}
       <CustomCursor is3DNodeHovered={is3DNodeHovered} />
 
-      {/* 1. Fixed Glassmorphism Header */}
+      {/* Fixed Glassmorphism Header */}
       <Header theme={theme} onToggleTheme={toggleTheme} visited={visited} />
 
-      {/* 2–7. Transparent 2D Content Scrolling Over the 3D Scene */}
-      <main className="pointer-events-none relative z-10">
+      {/* Main Scroll Flow */}
+      <main className="pointer-events-none relative z-20 touch-pan-y">
         <Hero />
         <About />
+
+        {/* 3 New Financial & Risk 3D Data Visualization Sections */}
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyBarChart3D />
+        </Suspense>
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyRiskMatrix3D />
+        </Suspense>
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyWaveform3D />
+        </Suspense>
+
+        {/* 3 Economics & AI 3D Data Visualization Sections */}
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyMacroGrid3D />
+        </Suspense>
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyMicroRing3D />
+        </Suspense>
+        <Suspense fallback={<SectionVizFallback />}>
+          <LazyNeuralNetwork3D />
+        </Suspense>
+
         <Experience />
         <Certifications />
         <Skills />
         <Contact />
       </main>
 
-      {/* 8. Minimalist Footer */}
-      <footer className="relative z-10 border-t border-slate-200/80 bg-white/40 py-8 backdrop-blur-md dark:border-white/10 dark:bg-[#050505]/40">
+      {/* Minimalist Footer */}
+      <footer className="relative z-20 border-t border-slate-200/80 bg-white/40 py-8 backdrop-blur-md dark:border-white/10 dark:bg-[#050505]/50">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 text-sm text-slate-600 dark:text-slate-400 sm:flex-row sm:px-6 lg:px-8">
           <span className="font-display font-semibold text-slate-900 dark:text-white">
             {PROFILE.name}

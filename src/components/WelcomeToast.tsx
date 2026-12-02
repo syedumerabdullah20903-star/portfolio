@@ -28,7 +28,7 @@ export function WelcomeToast({ visible, onDismiss }: WelcomeToastProps) {
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss welcome message"
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
