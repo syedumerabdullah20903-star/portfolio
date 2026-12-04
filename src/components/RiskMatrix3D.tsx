@@ -5,7 +5,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -38,26 +39,27 @@ function RiskMatrixScene({
   isMobile,
   isSoftwareGl,
   reducedMotion,
+  onContextLost,
+  glRef,
 }: {
   panProgressRef: React.MutableRefObject<number>;
   isMobile: boolean;
   isSoftwareGl: boolean;
   reducedMotion: boolean;
+  onContextLost: (lost: boolean) => void;
+  glRef: React.MutableRefObject<THREE.WebGLRenderer | null>;
 }) {
   const sphereRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
 
   const { gridGeo, edgeGeo } = useMemo(() => {
-    // 3D coordinate grid (bottom floor + back plane + axis lines)
     const gridLines: number[] = [];
     const extent = 1.9;
     const steps = 6;
     for (let i = 0; i <= steps; i++) {
       const p = -extent + (i * (extent * 2)) / steps;
-      // Floor plane (y = -1.3)
       gridLines.push(-extent, -1.3, p, extent, -1.3, p);
       gridLines.push(p, -1.3, -extent, p, -1.3, extent);
-      // Back wall (z = -1.5)
       gridLines.push(-extent, -1.3 + (i * 2.8) / steps, -1.5, extent, -1.3 + (i * 2.8) / steps, -1.5);
       gridLines.push(p, -1.3, -1.5, p, 1.5, -1.5);
     }
@@ -65,7 +67,7 @@ function RiskMatrixScene({
     gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLines, 3));
 
     const edgePositions: number[] = [];
-    RISK_NODES.forEach((node, i) => {
+    RISK_NODES.forEach((node) => {
       node.connections.forEach((target) => {
         const other = RISK_NODES[target];
         if (!other) return;
@@ -96,12 +98,15 @@ function RiskMatrixScene({
     const dt = Math.min(delta, 0.05);
     const t = clock.getElapsedTime();
     const pan = panProgressRef.current;
+    const aspect = size.height > 0 ? size.width / size.height : 1.2;
 
-    // Camera pans slowly across the 3D coordinate matrix as user scrolls
     const targetCamX = -1.1 + pan * 2.2;
     const targetCamY = 0.65 - pan * 0.35;
+    const targetCamZ = aspect < 0.95 ? 5.6 : aspect < 1.15 ? 5.1 : 4.7;
+
     camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 3.8, dt);
     camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 3.8, dt);
+    camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 3.8, dt);
     camera.lookAt(0, 0.05, 0);
 
     if (reducedMotion) return;
@@ -117,6 +122,8 @@ function RiskMatrixScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} glRef={glRef} />
+
       <ambientLight intensity={0.35} color="#94A3B8" />
       <pointLight position={[1.5, 1.5, 2]} intensity={1.8} color="#F97316" />
       <pointLight position={[-1.5, -0.5, 2]} intensity={1.8} color="#2DD4BF" />
@@ -140,7 +147,7 @@ function RiskMatrixScene({
             }}
             position={node.pos}
           >
-            <sphereGeometry args={[node.radius, isMobile ? 10 : 20, isMobile ? 10 : 20]} />
+            <sphereGeometry args={[node.radius, isMobile ? 14 : 20, isMobile ? 14 : 20]} />
             <meshStandardMaterial
               color={color}
               emissive={emissive}
@@ -153,10 +160,11 @@ function RiskMatrixScene({
         );
       })}
 
-      {!isMobile && !isSoftwareGl && (
+      {!isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={isMobile ? 4 : 6}
             luminanceThreshold={0.9}
             luminanceSmoothing={0.25}
             intensity={1.05}
@@ -174,9 +182,8 @@ export function RiskMatrix3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(true);
-  const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -188,20 +195,6 @@ export function RiskMatrix3D() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !sectionRef.current) return;
-    if (!('IntersectionObserver' in window)) {
-      setIsNearViewport(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsNearViewport(entry.isIntersecting),
-      { rootMargin: '1400px 0px' }
-    );
-    observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
     if (typeof window === 'undefined' || !sectionRef.current || prefersReducedMotion()) {
       panProgressRef.current = 0.5;
       return;
@@ -209,7 +202,8 @@ export function RiskMatrix3D() {
 
     const mm = gsap.matchMedia(sectionRef);
 
-    mm.add('(min-width: 768px)', () => {
+    // Apply the exact same ScrollTrigger camera pan on both desktop and mobile
+    mm.add('(min-width: 0px)', () => {
       panProgressRef.current = 0;
       gsap.to(panProgressRef, {
         current: 1,
@@ -219,12 +213,9 @@ export function RiskMatrix3D() {
           start: 'top bottom',
           end: 'bottom top',
           scrub: 0.7,
+          invalidateOnRefresh: true,
         },
       });
-    });
-
-    mm.add('(max-width: 767px)', () => {
-      panProgressRef.current = 0.5;
     });
 
     return () => {
@@ -241,26 +232,14 @@ export function RiskMatrix3D() {
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row-reverse lg:items-center lg:gap-12">
-          {/* 3D Scatter Plot / Coordinate Matrix (Top 50vh on mobile, Right 50% on desktop) */}
-          <div className="relative z-0 h-[50vh] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 lg:h-[480px] lg:w-1/2">
-            {contextLost || !isNearViewport ? (
-              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
-                3D Risk Matrix Visualization
-              </div>
-            ) : (
+          {/* 3D Scatter Plot / Coordinate Matrix (Top 50dvh on mobile, Right 50% on desktop) */}
+          <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
+            {isNearViewport ? (
               <Canvas
                 dpr={isSoftwareGl ? 1 : [1, 1.5]}
                 camera={{ position: [-1.1, 0.65, 4.7], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
+                style={{ touchAction: 'pan-y' }}
                 gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
-                onCreated={({ gl }) => {
-                  const el = gl.domElement;
-                  el.addEventListener('webglcontextlost', (e) => {
-                    e.preventDefault();
-                    setContextLost(true);
-                  });
-                  el.addEventListener('webglcontextrestored', () => setContextLost(false));
-                }}
               >
                 <color attach="background" args={['#05080F']} />
                 <RiskMatrixScene
@@ -268,13 +247,25 @@ export function RiskMatrix3D() {
                   isMobile={isMobile}
                   isSoftwareGl={isSoftwareGl}
                   reducedMotion={reducedMotion}
+                  onContextLost={setContextLost}
+                  glRef={glRef}
                 />
               </Canvas>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
+                3D Risk Matrix Visualization
+              </div>
+            )}
+
+            {contextLost && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-teal-400">
+                3D Risk Matrix Visualization
+              </div>
             )}
           </div>
 
-          {/* Text Content (Bottom 50vh on mobile, Left 50% on desktop) */}
-          <div className="relative z-10 flex min-h-[50vh] w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:min-h-0 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
+          {/* Text Content (Bottom on mobile, Left 50% on desktop) */}
+          <div className="relative z-10 flex w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
             <p className="font-mono text-xs tracking-wider text-orange-600 uppercase dark:text-orange-400">
               Risk Matrix
             </p>

@@ -1,11 +1,12 @@
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -48,15 +49,20 @@ function BarGridScene({
   isMobile,
   isSoftwareGl,
   reducedMotion,
+  onContextLost,
+  glRef,
 }: {
   barHeightsRef: React.MutableRefObject<number[]>;
   isMobile: boolean;
   isSoftwareGl: boolean;
   reducedMotion: boolean;
+  onContextLost: (lost: boolean) => void;
+  glRef: React.MutableRefObject<THREE.WebGLRenderer | null>;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const barRefs = useRef<Array<THREE.Mesh | null>>([]);
   const capRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const { camera, size } = useThree();
 
   const floorGridGeo = useMemo(() => {
     const lines: number[] = [];
@@ -77,6 +83,14 @@ function BarGridScene({
       floorGridGeo.dispose();
     };
   }, [floorGridGeo]);
+
+  // Adapt camera distance smoothly for narrow portrait vs wide landscape containers
+  useEffect(() => {
+    const aspect = size.height > 0 ? size.width / size.height : 1.2;
+    const dist = aspect < 0.95 ? 5.9 : aspect < 1.15 ? 5.3 : 4.9;
+    camera.position.set(0, 2.35, dist);
+    camera.lookAt(0, 0.05, 0);
+  }, [camera, size.width, size.height]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -107,13 +121,14 @@ function BarGridScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} glRef={glRef} />
+
       <ambientLight intensity={0.4} color="#94A3B8" />
       <pointLight position={[2, 4, 3]} intensity={2.2} color="#00FFA3" />
       <pointLight position={[-3, 2, -2]} intensity={1.2} color="#14B8A6" />
       <directionalLight position={[0, 6, 4]} intensity={0.9} color="#FFFFFF" />
 
       <group ref={groupRef} position={[0, -0.95, 0]} rotation={[0, 0.48, 0]}>
-        {/* Dark reflective base floor & calibrated grid */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
           <planeGeometry args={[4.2, 4.2]} />
           <meshStandardMaterial color="#05080F" roughness={0.65} metalness={0.35} />
@@ -123,7 +138,6 @@ function BarGridScene({
           <lineBasicMaterial color="#14B8A6" transparent opacity={0.28} />
         </lineSegments>
 
-        {/* Glassmorphism rising 3D bars + glowing emissive caps */}
         {BAR_SPECS.map((bar, idx) => (
           <group key={`${bar.x}-${bar.z}`} position={[bar.x, 0, bar.z]}>
             <mesh
@@ -159,10 +173,11 @@ function BarGridScene({
         ))}
       </group>
 
-      {!isMobile && !isSoftwareGl && (
+      {!isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={isMobile ? 4 : 6}
             luminanceThreshold={0.9}
             luminanceSmoothing={0.25}
             intensity={1.0}
@@ -180,9 +195,8 @@ export function BarChart3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(true);
-  const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -200,20 +214,6 @@ export function BarChart3D() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !sectionRef.current) return;
-    if (!('IntersectionObserver' in window)) {
-      setIsNearViewport(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsNearViewport(entry.isIntersecting),
-      { rootMargin: '1400px 0px' }
-    );
-    observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
     if (typeof window === 'undefined' || !sectionRef.current || prefersReducedMotion()) {
       barHeightsRef.current = BAR_SPECS.map(() => 1);
       return;
@@ -221,12 +221,8 @@ export function BarChart3D() {
 
     const mm = gsap.matchMedia(sectionRef);
 
-    // Animate bars sequentially rising from 0 -> 1 on ScrollTrigger enter
-    const animateBars = (staggerStep: number, duration: number) => {
-      const proxies = BAR_SPECS.map((_, idx) => ({
-        val: 0,
-        idx,
-      }));
+    const animateBars = (staggerStep: number, duration: number, start: string) => {
+      const proxies = BAR_SPECS.map((_, idx) => ({ val: 0, idx }));
       barHeightsRef.current = BAR_SPECS.map(() => 0);
 
       gsap.to(proxies, {
@@ -241,18 +237,18 @@ export function BarChart3D() {
         },
         scrollTrigger: {
           trigger: sectionRef.current,
-          start: 'top 75%',
+          start,
           once: true,
         },
       });
     };
 
     mm.add('(min-width: 768px)', () => {
-      animateBars(0.055, 1.15);
+      animateBars(0.055, 1.15, 'top 75%');
     });
 
     mm.add('(max-width: 767px)', () => {
-      animateBars(0.03, 0.55);
+      animateBars(0.05, 1.05, 'top 82%');
     });
 
     return () => {
@@ -269,26 +265,14 @@ export function BarChart3D() {
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row lg:items-center lg:gap-12">
-          {/* 3D Bar Chart (Top 50vh on mobile, Left 50% on desktop) */}
-          <div className="relative z-0 h-[50vh] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 lg:h-[480px] lg:w-1/2">
-            {contextLost || !isNearViewport ? (
-              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
-                3D Market Trends Visualization
-              </div>
-            ) : (
+          {/* 3D Bar Chart (Top 50dvh on mobile, Left 50% on desktop) */}
+          <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
+            {isNearViewport ? (
               <Canvas
                 dpr={isSoftwareGl ? 1 : [1, 1.5]}
-                camera={{ position: [0, 2.3, 4.9], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
+                camera={{ position: [0, 2.35, 4.9], fov: 42, near: 0.1, far: 40 }}
+                style={{ touchAction: 'pan-y' }}
                 gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
-                onCreated={({ gl }) => {
-                  const el = gl.domElement;
-                  el.addEventListener('webglcontextlost', (e) => {
-                    e.preventDefault();
-                    setContextLost(true);
-                  });
-                  el.addEventListener('webglcontextrestored', () => setContextLost(false));
-                }}
               >
                 <color attach="background" args={['#05080F']} />
                 <BarGridScene
@@ -296,13 +280,25 @@ export function BarChart3D() {
                   isMobile={isMobile}
                   isSoftwareGl={isSoftwareGl}
                   reducedMotion={reducedMotion}
+                  onContextLost={setContextLost}
+                  glRef={glRef}
                 />
               </Canvas>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
+                3D Market Trends Visualization
+              </div>
+            )}
+
+            {contextLost && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-teal-400">
+                3D Market Trends Visualization
+              </div>
             )}
           </div>
 
-          {/* Text Content (Bottom 50vh on mobile, Right 50% on desktop) */}
-          <div className="relative z-10 flex min-h-[50vh] w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:min-h-0 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
+          {/* Text Content (Bottom on mobile, Right 50% on desktop) */}
+          <div className="relative z-10 flex w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
             <p className="font-mono text-xs tracking-wider text-teal-700 uppercase dark:text-teal-400">
               Market Trends
             </p>

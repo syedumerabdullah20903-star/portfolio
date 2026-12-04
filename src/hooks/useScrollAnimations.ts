@@ -4,6 +4,7 @@ import { useEffect, type RefObject } from 'react';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
+  ScrollTrigger.config({ ignoreMobileResize: true });
 }
 
 export interface Scroll3DState {
@@ -31,8 +32,8 @@ export function isDesktopPointerDevice(): boolean {
  * Orchestrates responsive GSAP & ScrollTrigger animations using gsap.matchMedia():
  * - Desktop (>= 768px): Full Hero timeline, continuous float, ScrollTrigger 3D constellation
  *   positioning, staggered line reveals, and 3D perspective card pop-ins.
- * - Mobile (< 768px): Simple, lightweight opacity-only fade-ins with zero heavy 3D scroll
- *   scrubs so animations never stall or lag on iOS/Android.
+ * - Mobile (< 768px): Same 3D constellation scroll animation (centered for portrait/narrow
+ *   screens) + lightweight reveal animations without mouse-only parallax.
  */
 export function useScrollAnimations(
   containerRef: RefObject<HTMLElement | null>,
@@ -44,7 +45,7 @@ export function useScrollAnimations(
 
     const mm = gsap.matchMedia(containerRef);
 
-    // DESKTOP (>= 768px): Full cinematic choreography
+    // DESKTOP & LANDSCAPE TABLET (>= 768px)
     mm.add('(min-width: 768px)', () => {
       scroll3DRef.current.offsetX = 1.95;
       scroll3DRef.current.scale = 0.92;
@@ -167,19 +168,45 @@ export function useScrollAnimations(
       });
     });
 
-    // MOBILE (< 768px): Lightweight opacity-only fade-ins & scaled background 3D
+    // MOBILE (< 768px): Preserve identical 3D scroll choreography centered for narrow screens
     mm.add('(max-width: 767px)', () => {
       scroll3DRef.current.offsetX = 0;
-      scroll3DRef.current.scale = 0.46;
-      scroll3DRef.current.cameraZ = 7.4;
+      scroll3DRef.current.scale = 0.82;
+      scroll3DRef.current.cameraZ = 5.9;
       scroll3DRef.current.rotationBoost = 0;
 
       gsap.from('[data-hero-stagger]', {
+        y: 22,
         opacity: 0,
-        duration: 0.45,
-        stagger: 0.06,
-        ease: 'power2.out',
-        clearProps: 'opacity',
+        duration: 0.65,
+        stagger: 0.08,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      });
+
+      gsap.to('[data-scroll-bounce]', {
+        y: 7,
+        duration: 1.05,
+        repeat: -1,
+        yoyo: true,
+        ease: 'power1.inOut',
+      });
+
+      // Same ScrollTrigger constellation rotation & depth transition on mobile scroll
+      gsap.to(scroll3DRef.current, {
+        offsetX: 0,
+        scale: 0.68,
+        cameraZ: 7.2,
+        rotationBoost: Math.PI * 0.45,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '#hero',
+          start: 'top top',
+          endTrigger: '#experience',
+          end: 'center center',
+          scrub: 0.8,
+          invalidateOnRefresh: true,
+        },
       });
 
       const mobileTargets = gsap.utils.toArray<HTMLElement>(
@@ -204,22 +231,39 @@ export function useScrollAnimations(
       });
     });
 
-    // Recalculate ScrollTrigger positions on resize or mobile orientation change
+    // Only refresh ScrollTrigger on genuine width changes, orientation changes, or tab return
     let resizeTimer: number | undefined;
-    const handleResize = () => {
+    let lastWidth = window.innerWidth;
+
+    const scheduleRefresh = () => {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         ScrollTrigger.refresh();
-      }, 150);
+      }, 180);
+    };
+
+    const handleResize = () => {
+      if (window.innerWidth !== lastWidth) {
+        lastWidth = window.innerWidth;
+        scheduleRefresh();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        scheduleRefresh();
+      }
     };
 
     window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
+    window.addEventListener('orientationchange', scheduleRefresh);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('orientationchange', scheduleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
       mm.revert();
     };
   }, [containerRef, scroll3DRef]);

@@ -1,11 +1,12 @@
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -114,15 +115,20 @@ function NeuralNetworkScene({
   isMobile,
   isSoftwareGl,
   reducedMotion,
+  onContextLost,
+  glRef,
 }: {
   nodeScalesRef: React.MutableRefObject<number[]>;
   isMobile: boolean;
   isSoftwareGl: boolean;
   reducedMotion: boolean;
+  onContextLost: (lost: boolean) => void;
+  glRef: React.MutableRefObject<THREE.WebGLRenderer | null>;
 }) {
   const networkGroupRef = useRef<THREE.Group>(null);
   const nodeRefs = useRef<Array<THREE.Group | null>>([]);
   const pulsesRef = useRef<THREE.InstancedMesh>(null);
+  const { camera, size } = useThree();
 
   const edgeGeo = useMemo(() => {
     const positions = new Float32Array(NEURAL_EDGES.length * 6);
@@ -144,6 +150,14 @@ function NeuralNetworkScene({
       edgeGeo.dispose();
     };
   }, [edgeGeo]);
+
+  // Adapt camera Z smoothly for portrait vs landscape containers so 4 neural layers fit cleanly
+  useEffect(() => {
+    const aspect = size.height > 0 ? size.width / size.height : 1.2;
+    const dist = aspect < 0.95 ? 6.4 : aspect < 1.15 ? 5.75 : 5.2;
+    camera.position.set(0, 0.15, dist);
+    camera.lookAt(0, 0, 0);
+  }, [camera, size.width, size.height]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -179,7 +193,7 @@ function NeuralNetworkScene({
           const progress = reducedMotion ? 0.5 : (t * edge.speed + edge.phase) % 1;
           _pulsePos.lerpVectors(edge.from, edge.to, progress);
           _dummy.position.copy(_pulsePos);
-          _dummy.scale.setScalar(active * (isMobile ? 0.85 : 1));
+          _dummy.scale.setScalar(active * (isMobile ? 0.9 : 1));
         }
 
         _dummy.updateMatrix();
@@ -191,6 +205,8 @@ function NeuralNetworkScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} glRef={glRef} />
+
       <ambientLight intensity={0.4} color="#94A3B8" />
       <pointLight position={[-2, 2, 3]} intensity={1.6} color="#06B6D4" />
       <pointLight position={[2, -1, 3]} intensity={2.0} color="#00FFA3" />
@@ -202,38 +218,41 @@ function NeuralNetworkScene({
         </lineSegments>
 
         {/* Neural Nodes across 4 layers */}
-        {NEURAL_NODES.map((node, idx) => (
-          <group
-            key={`${node.layer}-${idx}`}
-            ref={(el) => {
-              nodeRefs.current[idx] = el;
-            }}
-            position={node.pos}
-            scale={[0.001, 0.001, 0.001]}
-          >
-            <mesh>
-              <sphereGeometry args={[0.105, isMobile ? 10 : 18, isMobile ? 10 : 18]} />
-              <meshStandardMaterial
-                color={node.color}
-                emissive={node.emissive}
-                emissiveIntensity={1.65}
-                roughness={0.2}
-                metalness={0.35}
-                toneMapped={false}
-              />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.175, isMobile ? 8 : 14, isMobile ? 8 : 14]} />
-              <meshBasicMaterial
-                color={node.emissive}
-                transparent
-                opacity={0.18}
-                depthWrite={false}
-                toneMapped={false}
-              />
-            </mesh>
-          </group>
-        ))}
+        {NEURAL_NODES.map((node, idx) => {
+          const initialScale = Math.max(0.001, nodeScalesRef.current[idx] ?? 0.001);
+          return (
+            <group
+              key={`${node.layer}-${idx}`}
+              ref={(el) => {
+                nodeRefs.current[idx] = el;
+              }}
+              position={node.pos}
+              scale={[initialScale, initialScale, initialScale]}
+            >
+              <mesh>
+                <sphereGeometry args={[0.105, isMobile ? 12 : 18, isMobile ? 12 : 18]} />
+                <meshStandardMaterial
+                  color={node.color}
+                  emissive={node.emissive}
+                  emissiveIntensity={1.65}
+                  roughness={0.2}
+                  metalness={0.35}
+                  toneMapped={false}
+                />
+              </mesh>
+              <mesh>
+                <sphereGeometry args={[0.175, isMobile ? 10 : 14, isMobile ? 10 : 14]} />
+                <meshBasicMaterial
+                  color={node.emissive}
+                  transparent
+                  opacity={0.18}
+                  depthWrite={false}
+                  toneMapped={false}
+                />
+              </mesh>
+            </group>
+          );
+        })}
 
         {/* Instanced traveling data pulses */}
         <instancedMesh
@@ -241,15 +260,16 @@ function NeuralNetworkScene({
           args={[undefined, undefined, NEURAL_EDGES.length]}
           frustumCulled={false}
         >
-          <sphereGeometry args={[0.036, isMobile ? 6 : 10, isMobile ? 6 : 10]} />
+          <sphereGeometry args={[0.036, isMobile ? 8 : 10, isMobile ? 8 : 10]} />
           <meshBasicMaterial color="#E0F2FE" toneMapped={false} />
         </instancedMesh>
       </group>
 
-      {!isMobile && !isSoftwareGl && (
+      {!isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={isMobile ? 4 : 6}
             luminanceThreshold={0.85}
             luminanceSmoothing={0.25}
             intensity={1.05}
@@ -268,35 +288,22 @@ export function NeuralNetwork3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(false);
-  const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => setIsMobile(window.innerWidth < 768);
     onResize();
     window.addEventListener('resize', onResize);
-    setReducedMotion(prefersReducedMotion());
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !sectionRef.current) return;
-    if (!('IntersectionObserver' in window)) {
-      setIsNearViewport(true);
-      return;
+    const rm = prefersReducedMotion();
+    setReducedMotion(rm);
+    if (rm) {
+      nodeScalesRef.current = NEURAL_NODES.map(() => 1);
     }
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsNearViewport(entry.isIntersecting);
-      },
-      { rootMargin: '1400px 0px' }
-    );
-
-    observer.observe(sectionRef.current);
-    return () => observer.disconnect();
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   useEffect(() => {
@@ -367,20 +374,21 @@ export function NeuralNetwork3D() {
     });
 
     mm.add('(max-width: 767px)', () => {
-      staggerNodes(0.025, 0.35, 'top 88%');
+      staggerNodes(0.05, 0.6, 'top 84%');
 
       const mobileEls = sectionRef.current?.querySelectorAll('[data-neural-title], [data-neural-line]');
       if (mobileEls && mobileEls.length > 0) {
         gsap.fromTo(
           mobileEls,
-          { opacity: 0 },
+          { opacity: 0, y: 16 },
           {
             opacity: 1,
-            duration: 0.45,
+            y: 0,
+            duration: 0.55,
             stagger: 0.06,
             ease: 'power2.out',
-            clearProps: 'opacity',
-            scrollTrigger: { trigger: sectionRef.current, start: 'top 92%', once: true },
+            clearProps: 'transform,opacity',
+            scrollTrigger: { trigger: sectionRef.current, start: 'top 90%', once: true },
           }
         );
       }
@@ -400,26 +408,14 @@ export function NeuralNetwork3D() {
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row-reverse lg:items-center lg:gap-12">
-          {/* 3D Neural Network (Top 50vh on mobile, Right 50% on desktop) */}
-          <div className="relative z-0 h-[50vh] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 lg:h-[480px] lg:w-1/2">
-            {contextLost || !isNearViewport ? (
-              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-cyan-400">
-                3D Neural Network Visualization
-              </div>
-            ) : (
+          {/* 3D Neural Network (Top 50dvh on mobile, Right 50% on desktop) */}
+          <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
+            {isNearViewport ? (
               <Canvas
                 dpr={isSoftwareGl ? 1 : [1, 1.5]}
                 camera={{ position: [0, 0.15, 5.2], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
+                style={{ touchAction: 'pan-y' }}
                 gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
-                onCreated={({ gl }) => {
-                  const el = gl.domElement;
-                  el.addEventListener('webglcontextlost', (e) => {
-                    e.preventDefault();
-                    setContextLost(true);
-                  });
-                  el.addEventListener('webglcontextrestored', () => setContextLost(false));
-                }}
               >
                 <color attach="background" args={['#05080F']} />
                 <NeuralNetworkScene
@@ -427,13 +423,25 @@ export function NeuralNetwork3D() {
                   isMobile={isMobile}
                   isSoftwareGl={isSoftwareGl}
                   reducedMotion={reducedMotion}
+                  onContextLost={setContextLost}
+                  glRef={glRef}
                 />
               </Canvas>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-cyan-400">
+                3D Neural Network Visualization
+              </div>
+            )}
+
+            {contextLost && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-cyan-400">
+                3D Neural Network Visualization
+              </div>
             )}
           </div>
 
-          {/* Text Content (Bottom 50vh on mobile, Left 50% on desktop) */}
-          <div className="relative z-10 flex min-h-[50vh] w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:min-h-0 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
+          {/* Text Content (Bottom on mobile, Left 50% on desktop) */}
+          <div className="relative z-10 flex w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
             <p className="font-mono text-xs tracking-wider text-cyan-700 uppercase dark:text-cyan-400">
               AI &amp; Predictive Modeling
             </p>

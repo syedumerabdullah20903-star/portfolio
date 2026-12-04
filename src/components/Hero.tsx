@@ -23,7 +23,7 @@ export function Hero() {
         {/* Left: High-contrast Typography & Magnetic CTAs */}
         <div
           data-hero-float
-          className="pointer-events-auto relative z-20 py-6 lg:col-span-6 lg:py-10"
+          className="pointer-events-auto relative z-20 rounded-2xl border border-slate-200/50 bg-white/65 p-5 backdrop-blur-sm dark:border-white/10 dark:bg-[#050505]/45 md:rounded-none md:border-0 md:bg-transparent md:p-0 md:py-10 md:backdrop-blur-none md:dark:bg-transparent lg:col-span-6"
         >
           <p
             data-hero-stagger
@@ -47,6 +47,12 @@ export function Hero() {
             {PROFILE.title}
           </p>
 
+          <p
+            data-hero-stagger
+            className="mt-3 font-mono text-xs tracking-widest text-teal-700/80 uppercase dark:text-teal-400/70 md:hidden"
+          >
+            Interactive 3D Core — Tap nodes to inspect
+          </p>
           <p
             data-hero-stagger
             className="mt-3 hidden font-mono text-xs tracking-widest text-teal-700/80 uppercase dark:text-teal-400/70 md:block"

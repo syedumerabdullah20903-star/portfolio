@@ -5,7 +5,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -90,8 +91,8 @@ function createDonutSegmentGeometry(
     bevelEnabled: true,
     bevelThickness: 0.055,
     bevelSize: 0.045,
-    bevelSegments: isMobile ? 2 : 4,
-    curveSegments: isMobile ? 14 : 32,
+    bevelSegments: isMobile ? 3 : 4,
+    curveSegments: isMobile ? 20 : 32,
   });
 
   geo.translate(0, 0, -0.21);
@@ -107,6 +108,8 @@ function MicroRingScene({
   isMobile,
   isSoftwareGl,
   reducedMotion,
+  onContextLost,
+  glRef,
 }: {
   scrollStateRef: React.MutableRefObject<RingScrollState>;
   hoveredIdx: number | null;
@@ -114,8 +117,10 @@ function MicroRingScene({
   isMobile: boolean;
   isSoftwareGl: boolean;
   reducedMotion: boolean;
+  onContextLost: (lost: boolean) => void;
+  glRef: React.MutableRefObject<THREE.WebGLRenderer | null>;
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const groupRef = useRef<THREE.Group>(null);
   const segmentRefs = useRef<Array<THREE.Mesh | null>>([]);
   const innerRingRef = useRef<THREE.Mesh>(null);
@@ -128,10 +133,13 @@ function MicroRingScene({
     [isMobile]
   );
 
+  // Adapt camera elevation/distance cleanly for narrow portrait vs wide containers
   useEffect(() => {
-    camera.position.set(0, 3.25, 3.25);
+    const aspect = size.height > 0 ? size.width / size.height : 1.2;
+    const dist = aspect < 0.95 ? 3.85 : aspect < 1.15 ? 3.5 : 3.25;
+    camera.position.set(0, dist, dist);
     camera.lookAt(0, 0, 0);
-  }, [camera]);
+  }, [camera, size.width, size.height]);
 
   useEffect(() => {
     return () => {
@@ -192,6 +200,8 @@ function MicroRingScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} glRef={glRef} />
+
       <ambientLight intensity={0.45} color="#94A3B8" />
       <directionalLight position={[4, 6, 3]} intensity={1.8} color="#FFFFFF" />
       <pointLight position={[-3, 3, 2]} intensity={1.6} color="#00FFA3" />
@@ -200,13 +210,13 @@ function MicroRingScene({
       <group ref={groupRef} scale={[0.01, 0.01, 0.01]}>
         {/* Outer subtle calibration ring */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.22, 0]}>
-          <ringGeometry args={[1.82, 1.85, isMobile ? 32 : 64]} />
+          <ringGeometry args={[1.82, 1.85, isMobile ? 40 : 64]} />
           <meshBasicMaterial color="#14B8A6" transparent opacity={0.28} side={THREE.DoubleSide} />
         </mesh>
 
         {/* Inner rotating accent ring */}
         <mesh ref={innerRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-          <torusGeometry args={[0.64, 0.016, isMobile ? 8 : 12, isMobile ? 32 : 64]} />
+          <torusGeometry args={[0.64, 0.016, isMobile ? 8 : 12, isMobile ? 40 : 64]} />
           <meshBasicMaterial color="#00FFA3" transparent opacity={0.55} />
         </mesh>
 
@@ -220,14 +230,18 @@ function MicroRingScene({
               }}
               geometry={segmentGeometries[idx]}
               onPointerOver={(e) => {
-                if (isMobile || !window.matchMedia('(pointer: fine)').matches) return;
+                if (!window.matchMedia('(pointer: fine)').matches) return;
                 e.stopPropagation();
                 onHoverSegment(idx);
               }}
               onPointerOut={(e) => {
-                if (isMobile || !window.matchMedia('(pointer: fine)').matches) return;
+                if (!window.matchMedia('(pointer: fine)').matches) return;
                 e.stopPropagation();
                 onHoverSegment(null);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onHoverSegment(isHovered ? null : idx);
               }}
             >
               <meshPhysicalMaterial
@@ -245,10 +259,11 @@ function MicroRingScene({
         })}
       </group>
 
-      {!isMobile && !isSoftwareGl && (
+      {!isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={isMobile ? 4 : 6}
             luminanceThreshold={0.9}
             luminanceSmoothing={0.25}
             intensity={0.95}
@@ -271,9 +286,8 @@ export function MicroRing3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(false);
-  const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -286,24 +300,6 @@ export function MicroRing3D() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !sectionRef.current) return;
-    if (!('IntersectionObserver' in window)) {
-      setIsNearViewport(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsNearViewport(entry.isIntersecting);
-      },
-      { rootMargin: '1400px 0px' }
-    );
-
-    observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !sectionRef.current) return;
     if (prefersReducedMotion()) {
       scrollStateRef.current = { scale: 1, rotationY: 0 };
       return;
@@ -311,7 +307,8 @@ export function MicroRing3D() {
 
     const mm = gsap.matchMedia(sectionRef);
 
-    mm.add('(min-width: 768px)', () => {
+    // Identical 3D ring 360-degree spin & scale choreography on both desktop and mobile
+    mm.add('(min-width: 0px)', () => {
       scrollStateRef.current = { scale: 0, rotationY: 0 };
 
       gsap.to(scrollStateRef.current, {
@@ -326,7 +323,9 @@ export function MicroRing3D() {
           invalidateOnRefresh: true,
         },
       });
+    });
 
+    mm.add('(min-width: 768px)', () => {
       const title = sectionRef.current?.querySelector('[data-micro-title]');
       const lines = sectionRef.current?.querySelectorAll('[data-micro-line]');
       if (title) {
@@ -361,36 +360,19 @@ export function MicroRing3D() {
     });
 
     mm.add('(max-width: 767px)', () => {
-      scrollStateRef.current = { scale: 1, rotationY: 0 };
-
-      gsap.fromTo(
-        scrollStateRef.current,
-        { scale: 0.4, rotationY: 0 },
-        {
-          scale: 1,
-          rotationY: Math.PI * 2,
-          duration: 0.9,
-          ease: 'power2.out',
-          scrollTrigger: {
-            trigger: sectionRef.current,
-            start: 'top 85%',
-            once: true,
-          },
-        }
-      );
-
       const mobileEls = sectionRef.current?.querySelectorAll('[data-micro-title], [data-micro-line]');
       if (mobileEls && mobileEls.length > 0) {
         gsap.fromTo(
           mobileEls,
-          { opacity: 0 },
+          { opacity: 0, y: 16 },
           {
             opacity: 1,
-            duration: 0.45,
+            y: 0,
+            duration: 0.55,
             stagger: 0.06,
             ease: 'power2.out',
-            clearProps: 'opacity',
-            scrollTrigger: { trigger: sectionRef.current, start: 'top 92%', once: true },
+            clearProps: 'transform,opacity',
+            scrollTrigger: { trigger: sectionRef.current, start: 'top 90%', once: true },
           }
         );
       }
@@ -412,26 +394,15 @@ export function MicroRing3D() {
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row lg:items-center lg:gap-12">
-          {/* 3D Segmented Donut Chart (Top 50vh on mobile, Left 50% on desktop) */}
-          <div className="relative z-0 h-[50vh] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 lg:h-[480px] lg:w-1/2">
-            {contextLost || !isNearViewport ? (
-              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
-                3D Microeconomic Ring Visualization
-              </div>
-            ) : (
+          {/* 3D Segmented Donut Chart (Top 50dvh on mobile, Left 50% on desktop) */}
+          <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
+            {isNearViewport ? (
               <Canvas
                 dpr={isSoftwareGl ? 1 : [1, 1.5]}
                 camera={{ position: [0, 3.25, 3.25], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
+                style={{ touchAction: 'pan-y' }}
                 gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
-                onCreated={({ gl }) => {
-                  const el = gl.domElement;
-                  el.addEventListener('webglcontextlost', (e) => {
-                    e.preventDefault();
-                    setContextLost(true);
-                  });
-                  el.addEventListener('webglcontextrestored', () => setContextLost(false));
-                }}
+                onPointerMissed={() => setHoveredIdx(null)}
               >
                 <color attach="background" args={['#05080F']} />
                 <MicroRingScene
@@ -441,8 +412,20 @@ export function MicroRing3D() {
                   isMobile={isMobile}
                   isSoftwareGl={isSoftwareGl}
                   reducedMotion={reducedMotion}
+                  onContextLost={setContextLost}
+                  glRef={glRef}
                 />
               </Canvas>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
+                3D Microeconomic Ring Visualization
+              </div>
+            )}
+
+            {contextLost && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-teal-400">
+                3D Microeconomic Ring Visualization
+              </div>
             )}
 
             {activeSegment && (
@@ -454,8 +437,8 @@ export function MicroRing3D() {
             )}
           </div>
 
-          {/* Text Content (Bottom 50vh on mobile, Right 50% on desktop) */}
-          <div className="relative z-10 flex min-h-[50vh] w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:min-h-0 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
+          {/* Text Content (Bottom on mobile, Right 50% on desktop) */}
+          <div className="relative z-10 flex w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
             <p className="font-mono text-xs tracking-wider text-emerald-700 uppercase dark:text-[#00FFA3]">
               Microeconomic Distribution
             </p>

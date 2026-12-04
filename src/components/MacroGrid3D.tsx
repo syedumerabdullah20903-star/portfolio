@@ -5,7 +5,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -29,19 +30,23 @@ function MacroWaveScene({
   isMobile,
   isSoftwareGl,
   reducedMotion,
+  onContextLost,
+  glRef,
 }: {
   scrollStateRef: React.MutableRefObject<MacroScrollState>;
   isMobile: boolean;
   isSoftwareGl: boolean;
   reducedMotion: boolean;
+  onContextLost: (lost: boolean) => void;
+  glRef: React.MutableRefObject<THREE.WebGLRenderer | null>;
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const wireGeoRef = useRef<THREE.PlaneGeometry>(null);
   const pointsGeoRef = useRef<THREE.BufferGeometry>(null);
   const smoothAmpRef = useRef(0.32);
 
   const { planeGeometry, pointsGeometry, baseXY } = useMemo(() => {
-    const segments = isMobile ? 16 : GRID_SEGMENTS;
+    const segments = isMobile ? 24 : GRID_SEGMENTS;
     const plane = new THREE.PlaneGeometry(GRID_SIZE, GRID_SIZE, segments, segments);
     const pos = plane.attributes.position;
     const count = pos.count;
@@ -119,12 +124,13 @@ function MacroWaveScene({
       ptsCol.needsUpdate = true;
     }
 
-    // Slow camera orbit driven by scroll
+    // Slow camera orbit driven by scroll, scaled smoothly to container aspect
+    const aspect = size.height > 0 ? size.width / size.height : 1.2;
+    const radius = aspect < 0.95 ? 6.2 : aspect < 1.15 ? 5.65 : 5.2;
     const orbit = scrollStateRef.current.orbitAngle + (reducedMotion ? 0 : t * 0.06);
-    const radius = 5.2;
     const targetCamX = Math.sin(orbit) * radius;
     const targetCamZ = Math.cos(orbit) * radius;
-    const targetCamY = 2.65 + Math.sin(orbit * 0.5) * 0.25;
+    const targetCamY = (aspect < 0.95 ? 2.95 : 2.65) + Math.sin(orbit * 0.5) * 0.25;
 
     camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 3.5, dt);
     camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 3.5, dt);
@@ -134,6 +140,8 @@ function MacroWaveScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} glRef={glRef} />
+
       <ambientLight intensity={0.4} color="#94A3B8" />
       <pointLight position={[2.5, 3.5, 2.5]} intensity={1.8} color="#00FFA3" />
       <pointLight position={[-2.5, 1.5, -2]} intensity={1.2} color="#06B6D4" />
@@ -163,10 +171,11 @@ function MacroWaveScene({
         </points>
       </group>
 
-      {!isMobile && !isSoftwareGl && (
+      {!isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={isMobile ? 4 : 6}
             luminanceThreshold={0.85}
             luminanceSmoothing={0.25}
             intensity={0.9}
@@ -188,9 +197,8 @@ export function MacroGrid3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(false);
-  const [contextLost, setContextLost] = useState(false);
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
+  const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -199,25 +207,6 @@ export function MacroGrid3D() {
     window.addEventListener('resize', onResize);
     setReducedMotion(prefersReducedMotion());
     return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  // Mount WebGL canvas only within 1400px of viewport to respect browser WebGL context limits
-  useEffect(() => {
-    if (typeof window === 'undefined' || !sectionRef.current) return;
-    if (!('IntersectionObserver' in window)) {
-      setIsNearViewport(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsNearViewport(entry.isIntersecting);
-      },
-      { rootMargin: '1400px 0px' }
-    );
-
-    observer.observe(sectionRef.current);
-    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -229,7 +218,8 @@ export function MacroGrid3D() {
 
     const mm = gsap.matchMedia(sectionRef);
 
-    mm.add('(min-width: 768px)', () => {
+    // Unified 3D wave amplitude & camera orbit choreography across all viewports
+    mm.add('(min-width: 0px)', () => {
       scrollStateRef.current = { amplitude: 0.2, orbitAngle: -0.6 };
 
       gsap.to(scrollStateRef.current, {
@@ -244,7 +234,9 @@ export function MacroGrid3D() {
           invalidateOnRefresh: true,
         },
       });
+    });
 
+    mm.add('(min-width: 768px)', () => {
       const title = sectionRef.current?.querySelector('[data-macro-title]');
       const lines = sectionRef.current?.querySelectorAll('[data-macro-line]');
       if (title) {
@@ -279,32 +271,19 @@ export function MacroGrid3D() {
     });
 
     mm.add('(max-width: 767px)', () => {
-      scrollStateRef.current = { amplitude: 0.24, orbitAngle: -0.3 };
-
-      gsap.to(scrollStateRef.current, {
-        amplitude: 0.5,
-        orbitAngle: 0.35,
-        duration: 1.0,
-        ease: 'power2.out',
-        scrollTrigger: {
-          trigger: sectionRef.current,
-          start: 'top 85%',
-          once: true,
-        },
-      });
-
       const mobileEls = sectionRef.current?.querySelectorAll('[data-macro-title], [data-macro-line]');
       if (mobileEls && mobileEls.length > 0) {
         gsap.fromTo(
           mobileEls,
-          { opacity: 0 },
+          { opacity: 0, y: 16 },
           {
             opacity: 1,
-            duration: 0.45,
+            y: 0,
+            duration: 0.55,
             stagger: 0.06,
             ease: 'power2.out',
-            clearProps: 'opacity',
-            scrollTrigger: { trigger: sectionRef.current, start: 'top 92%', once: true },
+            clearProps: 'transform,opacity',
+            scrollTrigger: { trigger: sectionRef.current, start: 'top 90%', once: true },
           }
         );
       }
@@ -324,26 +303,14 @@ export function MacroGrid3D() {
     >
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row-reverse lg:items-center lg:gap-12">
-          {/* 3D Surface / Wave Grid (Top 50vh on mobile, Right 50% on desktop) */}
-          <div className="relative z-0 h-[50vh] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 lg:h-[480px] lg:w-1/2">
-            {contextLost || !isNearViewport ? (
-              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
-                3D Macroeconomic Surface
-              </div>
-            ) : (
+          {/* 3D Surface / Wave Grid (Top 50dvh on mobile, Right 50% on desktop) */}
+          <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
+            {isNearViewport ? (
               <Canvas
                 dpr={isSoftwareGl ? 1 : [1, 1.5]}
                 camera={{ position: [-2.6, 2.65, 4.5], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
+                style={{ touchAction: 'pan-y' }}
                 gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
-                onCreated={({ gl }) => {
-                  const el = gl.domElement;
-                  el.addEventListener('webglcontextlost', (e) => {
-                    e.preventDefault();
-                    setContextLost(true);
-                  });
-                  el.addEventListener('webglcontextrestored', () => setContextLost(false));
-                }}
               >
                 <color attach="background" args={['#05080F']} />
                 <MacroWaveScene
@@ -351,13 +318,25 @@ export function MacroGrid3D() {
                   isMobile={isMobile}
                   isSoftwareGl={isSoftwareGl}
                   reducedMotion={reducedMotion}
+                  onContextLost={setContextLost}
+                  glRef={glRef}
                 />
               </Canvas>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
+                3D Macroeconomic Surface
+              </div>
+            )}
+
+            {contextLost && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-teal-400">
+                3D Macroeconomic Surface
+              </div>
             )}
           </div>
 
-          {/* Text Content (Bottom 50vh on mobile, Left 50% on desktop) */}
-          <div className="relative z-10 flex min-h-[50vh] w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:min-h-0 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
+          {/* Text Content (Bottom on mobile, Left 50% on desktop) */}
+          <div className="relative z-10 flex w-full flex-col justify-center rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-2xl backdrop-blur-sm dark:border-white/10 dark:bg-black/50 sm:p-9 lg:w-1/2 lg:backdrop-blur-xl dark:lg:bg-white/[0.03]">
             <p className="font-mono text-xs tracking-wider text-teal-700 uppercase dark:text-teal-400">
               Macroeconomic Dynamics
             </p>

@@ -13,28 +13,14 @@ import * as THREE from 'three';
 import { NETWORK_NODES, type NetworkNodeItem } from '../data/portfolio';
 import type { PortfolioTheme } from '../hooks/useLocalStorage';
 import type { Scroll3DState } from '../hooks/useScrollAnimations';
+import { detectSoftwareWebGL } from '../utils/webgl';
+import { SceneLifecycle } from './SceneLifecycle';
 
 // Pre-allocated math helpers at module scope (zero GC inside useFrame)
 const _packetPos = new THREE.Vector3();
 const _packetQuat = new THREE.Quaternion();
 const _packetScale = new THREE.Vector3(1, 1, 1);
 const _packetMatrix = new THREE.Matrix4();
-
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return false;
-  }
-}
 
 function CentralDistortingCore({
   reducedMotion,
@@ -67,12 +53,12 @@ function CentralDistortingCore({
   return (
     <group>
       <mesh>
-        <icosahedronGeometry args={[0.52, isMobile ? 2 : 4]} />
+        <icosahedronGeometry args={[0.52, isMobile ? 3 : 4]} />
         <MeshDistortMaterial
           color="#0F766E"
           emissive={accent}
           emissiveIntensity={isDark ? 1.45 : 0.7}
-          distort={reducedMotion ? 0 : isMobile ? 0.28 : 0.4}
+          distort={reducedMotion ? 0 : 0.4}
           speed={reducedMotion ? 0 : 2.1}
           roughness={0.18}
           metalness={0.45}
@@ -96,7 +82,7 @@ function CentralDistortingCore({
       </mesh>
 
       <mesh ref={ringRef} rotation={[Math.PI * 0.38, 0, 0]}>
-        <torusGeometry args={[0.92, 0.009, isMobile ? 8 : 12, isMobile ? 32 : 64]} />
+        <torusGeometry args={[0.92, 0.009, isMobile ? 8 : 12, isMobile ? 40 : 64]} />
         <meshBasicMaterial
           color={wireAccent}
           transparent
@@ -181,29 +167,30 @@ function EnergyNode({
 
   return (
     <group position={node.position}>
-      {!isMobile && (
-        <mesh
-          onPointerOver={(e) => {
-            e.stopPropagation();
-            onHover(index);
-          }}
-          onPointerOut={(e) => {
-            e.stopPropagation();
-            onHover(null);
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            onHover(isHovered ? null : index);
-          }}
-        >
-          <sphereGeometry args={[0.3, 10, 10]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-        </mesh>
-      )}
+      {/* Interactive hit volume for both desktop pointer hover and mobile tap */}
+      <mesh
+        onPointerOver={(e) => {
+          if (isMobile) return;
+          e.stopPropagation();
+          onHover(index);
+        }}
+        onPointerOut={(e) => {
+          if (isMobile) return;
+          e.stopPropagation();
+          onHover(null);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onHover(isHovered ? null : index);
+        }}
+      >
+        <sphereGeometry args={[0.3, 10, 10]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
 
       <group ref={orbGroupRef}>
         <mesh>
-          <sphereGeometry args={[baseRadius, isMobile ? 10 : 20, isMobile ? 10 : 20]} />
+          <sphereGeometry args={[baseRadius, isMobile ? 14 : 20, isMobile ? 14 : 20]} />
           <meshStandardMaterial
             color={nodeColor}
             emissive={glowColor}
@@ -215,7 +202,7 @@ function EnergyNode({
         </mesh>
 
         <mesh>
-          <sphereGeometry args={[baseRadius * 1.65, isMobile ? 8 : 16, isMobile ? 8 : 16]} />
+          <sphereGeometry args={[baseRadius * 1.65, isMobile ? 10 : 16, isMobile ? 10 : 16]} />
           <meshBasicMaterial
             color={glowColor}
             transparent
@@ -226,7 +213,7 @@ function EnergyNode({
         </mesh>
 
         <mesh ref={ringRef} rotation={[Math.PI * 0.35, 0, 0]}>
-          <ringGeometry args={[baseRadius * 1.85, baseRadius * 2.05, isMobile ? 14 : 24]} />
+          <ringGeometry args={[baseRadius * 1.85, baseRadius * 2.05, isMobile ? 16 : 24]} />
           <meshBasicMaterial
             color={isHovered ? glowColor : nodeColor}
             transparent
@@ -237,7 +224,7 @@ function EnergyNode({
         </mesh>
       </group>
 
-      {!isMobile && isHovered && (
+      {isHovered && (
         <Html position={[0, baseRadius * 2.3 + 0.14, 0]} center zIndexRange={[20, 0]}>
           <div className="pointer-events-none flex flex-col items-center select-none">
             <div className="rounded-lg border border-teal-400/50 bg-[#0B0F19]/95 px-3 py-1.5 text-center shadow-2xl whitespace-nowrap">
@@ -327,6 +314,7 @@ interface ConstellationSceneProps {
   scroll3DRef: React.MutableRefObject<Scroll3DState>;
   hoveredIndex: number | null;
   onHover: (index: number | null) => void;
+  onContextLost: (lost: boolean) => void;
 }
 
 function ConstellationScene({
@@ -338,6 +326,7 @@ function ConstellationScene({
   scroll3DRef,
   hoveredIndex,
   onHover,
+  onContextLost,
 }: ConstellationSceneProps) {
   const scrollTransformRef = useRef<THREE.Group>(null);
   const rootGroupRef = useRef<THREE.Group>(null);
@@ -346,6 +335,7 @@ function ConstellationScene({
   const { camera, size } = useThree();
 
   const effectiveMobile = isMobile || size.width < 768;
+  const aspect = size.height > 0 ? size.width / size.height : 1;
 
   const { edgePairs, baseEdgeGeometry } = useMemo(() => {
     const pairs: Array<[number, number]> = [];
@@ -420,11 +410,13 @@ function ConstellationScene({
     };
   }, [activeEdgeGeometry]);
 
-  // Responsive GSAP Hero 3D Entrance
+  // Run the exact same GSAP Hero 3D Entrance on both desktop and mobile (skipping only for reduced motion)
   useEffect(() => {
-    const targetZ = effectiveMobile ? 7.4 : 5.3;
+    if (entranceDoneRef.current) return;
 
-    if (reducedMotion || effectiveMobile) {
+    const targetZ = aspect < 0.85 ? 6.2 : effectiveMobile ? 5.8 : 5.3;
+
+    if (reducedMotion) {
       camera.position.set(0, 0, targetZ);
       if (rootGroupRef.current) {
         rootGroupRef.current.scale.setScalar(1);
@@ -433,9 +425,9 @@ function ConstellationScene({
       return;
     }
 
-    camera.position.set(0, 0, 15);
+    camera.position.set(0, 0, 14.5);
     if (rootGroupRef.current) {
-      rootGroupRef.current.scale.setScalar(0);
+      rootGroupRef.current.scale.setScalar(0.01);
     }
 
     const tl = gsap.timeline({
@@ -448,7 +440,7 @@ function ConstellationScene({
       camera.position,
       {
         z: targetZ,
-        duration: 1.5,
+        duration: 1.4,
         ease: 'power4.out',
       },
       0
@@ -461,17 +453,17 @@ function ConstellationScene({
           x: 1,
           y: 1,
           z: 1,
-          duration: 1.35,
+          duration: 1.3,
           ease: 'expo.out',
         },
-        0.1
+        0.08
       );
     }
 
     return () => {
       tl.kill();
     };
-  }, [camera, reducedMotion, effectiveMobile]);
+  }, [camera, reducedMotion, aspect, effectiveMobile]);
 
   const connectedSet = useMemo(() => {
     const set = new Set<number>();
@@ -487,10 +479,18 @@ function ConstellationScene({
     const dt = Math.min(delta, 0.05);
     const { offsetX, scale, cameraZ, rotationBoost } = scroll3DRef.current;
 
-    const desiredX = effectiveMobile ? 0 : offsetX;
-    const desiredScale = effectiveMobile ? 0.48 : scale;
-    const desiredY = effectiveMobile ? 0.4 : 0;
-    const desiredCamZ = effectiveMobile ? 7.4 : cameraZ;
+    // Adapt framing dynamically by viewport aspect ratio so portrait, landscape, tablet, and desktop stay unclipped
+    const isPortraitNarrow = aspect < 0.85;
+    const isSmallScreen = size.width < 768;
+
+    const desiredX = isSmallScreen ? 0 : aspect < 1.15 ? offsetX * 0.72 : offsetX;
+    const desiredY = isPortraitNarrow ? 0.35 : 0;
+    const desiredScale = isPortraitNarrow
+      ? scale * 0.85
+      : isSmallScreen
+        ? scale * 0.9
+        : scale;
+    const desiredCamZ = isPortraitNarrow ? cameraZ + 1.0 : cameraZ;
 
     if (scrollTransformRef.current) {
       scrollTransformRef.current.position.x = THREE.MathUtils.damp(
@@ -517,7 +517,7 @@ function ConstellationScene({
     if (reducedMotion) return;
 
     if (autoSpinGroupRef.current) {
-      const spinSpeed = hoveredIndex !== null ? 0.04 : effectiveMobile ? 0.09 : 0.14;
+      const spinSpeed = hoveredIndex !== null ? 0.04 : 0.14;
       autoSpinGroupRef.current.rotation.y += dt * spinSpeed;
       autoSpinGroupRef.current.rotation.x = THREE.MathUtils.damp(
         autoSpinGroupRef.current.rotation.x,
@@ -527,10 +527,10 @@ function ConstellationScene({
       );
     }
 
-    // Mouse parallax tilt strictly on desktop (> 768px)
-    if (rootGroupRef.current && !effectiveMobile) {
-      const targetRotY = pointerRef.current.x * 0.28 + rotationBoost;
-      const targetRotX = -pointerRef.current.y * 0.2;
+    // Apply scroll rotationBoost on ALL devices; add pointer parallax when pointer:fine desktop is active
+    if (rootGroupRef.current) {
+      const targetRotY = (isSmallScreen ? 0 : pointerRef.current.x * 0.28) + rotationBoost;
+      const targetRotX = isSmallScreen ? 0 : -pointerRef.current.y * 0.2;
       rootGroupRef.current.rotation.y = THREE.MathUtils.damp(
         rootGroupRef.current.rotation.y,
         targetRotY,
@@ -546,8 +546,8 @@ function ConstellationScene({
     }
 
     if (entranceDoneRef.current) {
-      const targetCamX = effectiveMobile ? 0 : pointerRef.current.x * 0.28;
-      const targetCamY = effectiveMobile ? 0 : pointerRef.current.y * 0.2;
+      const targetCamX = isSmallScreen ? 0 : pointerRef.current.x * 0.28;
+      const targetCamY = isSmallScreen ? 0 : pointerRef.current.y * 0.2;
       camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 3.5, dt);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 3.5, dt);
       camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamZ, 3.5, dt);
@@ -557,6 +557,8 @@ function ConstellationScene({
 
   return (
     <>
+      <SceneLifecycle onContextLost={onContextLost} />
+
       <ambientLight intensity={isDark ? 0.28 : 0.65} color="#8892B0" />
       <pointLight position={[0, 0, 0]} intensity={isDark ? 2.6 : 1.4} distance={9} color="#00FFA3" />
       <pointLight position={[3, 2, 3]} intensity={1.0} color="#2DD4BF" />
@@ -566,7 +568,7 @@ function ConstellationScene({
         <Stars
           radius={26}
           depth={24}
-          count={effectiveMobile ? 350 : 1000}
+          count={effectiveMobile ? 500 : 1000}
           factor={2.2}
           saturation={0}
           fade
@@ -574,9 +576,9 @@ function ConstellationScene({
         />
       )}
       <Sparkles
-        count={effectiveMobile ? 45 : 140}
+        count={effectiveMobile ? 75 : 140}
         scale={[7.5, 5.5, 6]}
-        size={effectiveMobile ? 1.5 : 2.1}
+        size={effectiveMobile ? 1.8 : 2.1}
         speed={reducedMotion ? 0 : 0.35}
         opacity={isDark ? 0.6 : 0.4}
         color={isDark ? '#2DD4BF' : '#0D9488'}
@@ -586,8 +588,8 @@ function ConstellationScene({
         <group ref={rootGroupRef}>
           <Float
             speed={reducedMotion ? 0 : 1.5}
-            rotationIntensity={reducedMotion || effectiveMobile ? 0 : 0.2}
-            floatIntensity={reducedMotion ? 0 : effectiveMobile ? 0.25 : 0.45}
+            rotationIntensity={reducedMotion ? 0 : 0.2}
+            floatIntensity={reducedMotion ? 0 : 0.42}
           >
             <group ref={autoSpinGroupRef}>
               <CentralDistortingCore
@@ -639,10 +641,11 @@ function ConstellationScene({
         </group>
       </group>
 
-      {isDark && !isSoftwareGl && !effectiveMobile && (
+      {isDark && !isSoftwareGl && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={effectiveMobile ? 4 : 6}
             luminanceThreshold={0.9}
             luminanceSmoothing={0.25}
             intensity={1.1}
@@ -794,47 +797,42 @@ export default function HeroCanvas({
 
   return (
     <div
-      className={`fixed inset-0 z-0 h-[100dvh] w-full transition-colors duration-300 pointer-events-none md:pointer-events-auto touch-pan-y ${
+      className={`fixed inset-0 z-0 h-[100dvh] w-full transition-colors duration-300 pointer-events-auto touch-pan-y ${
         isDark
           ? 'bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-teal-900/20 via-[#050505] to-[#050505]'
           : 'bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-teal-100/60 via-[#F8FAFC] to-[#F1F5F9]'
       }`}
       aria-label="Persistent 3D Holographic Financial Constellation Background"
     >
-      {contextLost ? (
-        <StaticNetworkFallback hoveredIndex={hoveredIndex} onHover={handleHover} />
-      ) : (
-        <Canvas
-          dpr={isSoftwareGl ? 1 : [1, 1.5]}
-          camera={{ position: [0, 0, isMobile ? 7.4 : 15], fov: isMobile ? 38 : 44, near: 0.1, far: 60 }}
-          style={{ touchAction: 'pan-y', pointerEvents: isMobile ? 'none' : 'auto' }}
-          gl={{
-            antialias: !isSoftwareGl && !isMobile,
-            powerPreference: 'high-performance',
-            alpha: true,
-          }}
-          onCreated={({ gl }) => {
-            const canvasEl = gl.domElement;
-            const onLost = (e: Event) => {
-              e.preventDefault();
-              setContextLost(true);
-            };
-            const onRestored = () => setContextLost(false);
-            canvasEl.addEventListener('webglcontextlost', onLost, false);
-            canvasEl.addEventListener('webglcontextrestored', onRestored, false);
-          }}
-        >
-          <ConstellationScene
-            reducedMotion={reducedMotion}
-            isSoftwareGl={isSoftwareGl}
-            isMobile={isMobile}
-            isDark={isDark}
-            pointerRef={pointerRef}
-            scroll3DRef={scroll3DRef}
-            hoveredIndex={hoveredIndex}
-            onHover={handleHover}
-          />
-        </Canvas>
+      <Canvas
+        dpr={isSoftwareGl ? 1 : [1, 1.5]}
+        camera={{ position: [0, 0, 14.5], fov: 44, near: 0.1, far: 60 }}
+        style={{ touchAction: 'pan-y' }}
+        gl={{
+          antialias: !isSoftwareGl && !isMobile,
+          powerPreference: 'high-performance',
+          alpha: true,
+        }}
+        onPointerMissed={() => handleHover(null)}
+      >
+        <ConstellationScene
+          reducedMotion={reducedMotion}
+          isSoftwareGl={isSoftwareGl}
+          isMobile={isMobile}
+          isDark={isDark}
+          pointerRef={pointerRef}
+          scroll3DRef={scroll3DRef}
+          hoveredIndex={hoveredIndex}
+          onHover={handleHover}
+          onContextLost={setContextLost}
+        />
+      </Canvas>
+
+      {/* Overlay fallback rendered WITHOUT unmounting Canvas so webglcontextrestored can fire */}
+      {contextLost && (
+        <div className="absolute inset-0 z-10 bg-[#050505]/90">
+          <StaticNetworkFallback hoveredIndex={hoveredIndex} onHover={handleHover} />
+        </div>
       )}
     </div>
   );

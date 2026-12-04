@@ -39,9 +39,9 @@ const LazyNeuralNetwork3D = lazy(() =>
 
 function SectionVizFallback() {
   return (
-    <section className="flex min-h-[100dvh] items-center py-16 sm:py-24">
+    <section className="flex min-h-[100dvh] items-center py-12 sm:py-20">
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="h-[50vh] w-full rounded-2xl border border-white/10 bg-[#05080F]/80 lg:h-[480px]" />
+        <div className="h-[50dvh] min-h-[280px] w-full rounded-2xl border border-white/10 bg-[#05080F]/80 sm:h-[380px] lg:h-[480px]" />
       </div>
     </section>
   );
@@ -132,10 +132,10 @@ export default function App() {
         />
       </Suspense>
 
-      {/* Readability gradient overlay ensuring crisp contrast over 3D nodes */}
+      {/* Readability gradient overlay ensuring crisp contrast without veiling 3D graphics on mobile */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-10 bg-gradient-to-b from-[#F8FAFC]/80 via-[#F8FAFC]/60 to-[#F8FAFC]/85 dark:from-[#050505]/75 dark:via-[#050505]/55 dark:to-[#050505]/80 md:bg-gradient-to-r md:from-[#F8FAFC]/90 md:via-[#F8FAFC]/55 md:to-transparent dark:md:from-[#050505]/88 dark:md:via-[#050505]/50 dark:md:to-transparent"
+        className="pointer-events-none fixed inset-0 z-10 bg-gradient-to-b from-[#F8FAFC]/35 via-[#F8FAFC]/15 to-[#F8FAFC]/40 dark:from-[#050505]/30 dark:via-[#050505]/10 dark:to-[#050505]/35 md:bg-gradient-to-r md:from-[#F8FAFC]/90 md:via-[#F8FAFC]/55 md:to-transparent dark:md:from-[#050505]/88 dark:md:via-[#050505]/50 dark:md:to-transparent"
       />
 
       {/* Custom GSAP Circular Cursor (Desktop fine-pointer only) */}
