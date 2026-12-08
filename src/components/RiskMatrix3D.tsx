@@ -5,8 +5,9 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { prefersReducedMotion } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL, useViewportCanvas } from '../utils/webgl';
+import { detectSoftwareWebGL, hasWebGLSupport, requestScrollTriggerRefresh, useViewportCanvas } from '../utils/webgl';
 import { SceneLifecycle } from './SceneLifecycle';
+import { PostProcessingErrorBoundary, WebGLErrorBoundary } from './WebGLErrorBoundary';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -161,15 +162,17 @@ function RiskMatrixScene({
       })}
 
       {!isSoftwareGl && (
-        <EffectComposer multisampling={0}>
-          <Bloom
-            mipmapBlur
-            levels={isMobile ? 4 : 6}
-            luminanceThreshold={0.9}
-            luminanceSmoothing={0.25}
-            intensity={1.05}
-          />
-        </EffectComposer>
+        <PostProcessingErrorBoundary contextName="RiskMatrix3D">
+          <EffectComposer multisampling={0}>
+            <Bloom
+              mipmapBlur
+              levels={isMobile ? 4 : 6}
+              luminanceThreshold={0.9}
+              luminanceSmoothing={0.25}
+              intensity={1.05}
+            />
+          </EffectComposer>
+        </PostProcessingErrorBoundary>
       )}
     </>
   );
@@ -182,6 +185,7 @@ export function RiskMatrix3D() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [webglAvailable] = useState(() => hasWebGLSupport());
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
   const { isNearViewport, contextLost, setContextLost, glRef } = useViewportCanvas(sectionRef);
 
@@ -218,6 +222,8 @@ export function RiskMatrix3D() {
       });
     });
 
+    requestScrollTriggerRefresh();
+
     return () => {
       mm.revert();
     };
@@ -234,30 +240,42 @@ export function RiskMatrix3D() {
         <div className="pointer-events-auto flex flex-col items-stretch gap-6 lg:flex-row-reverse lg:items-center lg:gap-12">
           {/* 3D Scatter Plot / Coordinate Matrix (Top 50dvh on mobile, Right 50% on desktop) */}
           <div className="relative z-0 h-[50dvh] min-h-[280px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-[#05080F] shadow-2xl touch-pan-y dark:border-white/10 sm:h-[380px] lg:h-[480px] lg:w-1/2">
-            {isNearViewport ? (
-              <Canvas
-                dpr={isSoftwareGl ? 1 : [1, 1.5]}
-                camera={{ position: [-1.1, 0.65, 4.7], fov: 42, near: 0.1, far: 40 }}
-                style={{ touchAction: 'pan-y' }}
-                gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
+            {webglAvailable && isNearViewport ? (
+              <WebGLErrorBoundary
+                contextName="RiskMatrix3D"
+                fallback={
+                  <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
+                    3D Risk Matrix Visualization
+                  </div>
+                }
               >
-                <color attach="background" args={['#05080F']} />
-                <RiskMatrixScene
-                  panProgressRef={panProgressRef}
-                  isMobile={isMobile}
-                  isSoftwareGl={isSoftwareGl}
-                  reducedMotion={reducedMotion}
-                  onContextLost={setContextLost}
-                  glRef={glRef}
-                />
-              </Canvas>
+                <Canvas
+                  dpr={isSoftwareGl ? 1 : [1, 1.5]}
+                  camera={{ position: [-1.1, 0.65, 4.7], fov: 42, near: 0.1, far: 40 }}
+                  style={{ touchAction: 'pan-y' }}
+                  gl={{ antialias: !isSoftwareGl && !isMobile, powerPreference: 'high-performance' }}
+                  onCreated={({ gl }) => {
+                    if (!gl.getContext()) setContextLost(true);
+                  }}
+                >
+                  <color attach="background" args={['#05080F']} />
+                  <RiskMatrixScene
+                    panProgressRef={panProgressRef}
+                    isMobile={isMobile}
+                    isSoftwareGl={isSoftwareGl}
+                    reducedMotion={reducedMotion}
+                    onContextLost={setContextLost}
+                    glRef={glRef}
+                  />
+                </Canvas>
+              </WebGLErrorBoundary>
             ) : (
               <div className="flex h-full items-center justify-center p-6 font-mono text-xs text-teal-400">
                 3D Risk Matrix Visualization
               </div>
             )}
 
-            {contextLost && (
+            {webglAvailable && contextLost && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/95 p-6 font-mono text-xs text-teal-400">
                 3D Risk Matrix Visualization
               </div>

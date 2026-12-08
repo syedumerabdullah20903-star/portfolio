@@ -259,7 +259,17 @@ export function useScrollAnimations(
     window.addEventListener('orientationchange', scheduleRefresh);
     document.addEventListener('visibilitychange', handleVisibility);
 
+    let cancelled = false;
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) {
+          scheduleRefresh();
+        }
+      });
+    }
+
     return () => {
+      cancelled = true;
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', scheduleRefresh);

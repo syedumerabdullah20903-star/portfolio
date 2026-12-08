@@ -13,8 +13,9 @@ import * as THREE from 'three';
 import { NETWORK_NODES, type NetworkNodeItem } from '../data/portfolio';
 import type { PortfolioTheme } from '../hooks/useLocalStorage';
 import type { Scroll3DState } from '../hooks/useScrollAnimations';
-import { detectSoftwareWebGL } from '../utils/webgl';
+import { detectSoftwareWebGL, hasWebGLSupport } from '../utils/webgl';
 import { SceneLifecycle } from './SceneLifecycle';
+import { PostProcessingErrorBoundary, WebGLErrorBoundary } from './WebGLErrorBoundary';
 
 // Pre-allocated math helpers at module scope (zero GC inside useFrame)
 const _packetPos = new THREE.Vector3();
@@ -410,11 +411,14 @@ function ConstellationScene({
     };
   }, [activeEdgeGeometry]);
 
-  // Run the exact same GSAP Hero 3D Entrance on both desktop and mobile (skipping only for reduced motion)
+  // Run the exact same GSAP Hero 3D Entrance once on mount across desktop & mobile
+  // (never re-triggering or killing mid-flight on minor container aspect shifts)
   useEffect(() => {
     if (entranceDoneRef.current) return;
 
-    const targetZ = aspect < 0.85 ? 6.2 : effectiveMobile ? 5.8 : 5.3;
+    const initialAspect = size.height > 0 ? size.width / size.height : 1;
+    const initialMobile = isMobile || size.width < 768;
+    const targetZ = initialAspect < 0.85 ? 6.2 : initialMobile ? 5.8 : 5.3;
 
     if (reducedMotion) {
       camera.position.set(0, 0, targetZ);
@@ -463,7 +467,9 @@ function ConstellationScene({
     return () => {
       tl.kill();
     };
-  }, [camera, reducedMotion, aspect, effectiveMobile]);
+    // Intentionally run once per mount/reducedMotion mode so async layout shifts cannot kill the timeline
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera, reducedMotion]);
 
   const connectedSet = useMemo(() => {
     const set = new Set<number>();
@@ -642,16 +648,18 @@ function ConstellationScene({
       </group>
 
       {isDark && !isSoftwareGl && (
-        <EffectComposer multisampling={0}>
-          <Bloom
-            mipmapBlur
-            levels={effectiveMobile ? 4 : 6}
-            luminanceThreshold={0.9}
-            luminanceSmoothing={0.25}
-            intensity={1.1}
-          />
-          <Vignette eskil={false} offset={0.2} darkness={0.55} />
-        </EffectComposer>
+        <PostProcessingErrorBoundary contextName="HeroCanvas">
+          <EffectComposer multisampling={0}>
+            <Bloom
+              mipmapBlur
+              levels={effectiveMobile ? 4 : 6}
+              luminanceThreshold={0.9}
+              luminanceSmoothing={0.25}
+              intensity={1.1}
+            />
+            <Vignette eskil={false} offset={0.2} darkness={0.55} />
+          </EffectComposer>
+        </PostProcessingErrorBoundary>
       )}
     </>
   );
@@ -747,6 +755,7 @@ export default function HeroCanvas({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [contextLost, setContextLost] = useState(false);
+  const [webglAvailable] = useState(() => hasWebGLSupport());
   const [isSoftwareGl] = useState(() => detectSoftwareWebGL());
   const pointerRef = useRef({ x: 0, y: 0 });
   const isDark = theme === 'dark';
@@ -795,6 +804,12 @@ export default function HeroCanvas({
     onNodeHoverChange?.(idx !== null);
   };
 
+  const fallbackView = (
+    <div className="absolute inset-0 z-10 bg-[#050505]/90">
+      <StaticNetworkFallback hoveredIndex={hoveredIndex} onHover={handleHover} />
+    </div>
+  );
+
   return (
     <div
       className={`fixed inset-0 z-0 h-[100dvh] w-full transition-colors duration-300 pointer-events-auto touch-pan-y ${
@@ -804,36 +819,44 @@ export default function HeroCanvas({
       }`}
       aria-label="Persistent 3D Holographic Financial Constellation Background"
     >
-      <Canvas
-        dpr={isSoftwareGl ? 1 : [1, 1.5]}
-        camera={{ position: [0, 0, 14.5], fov: 44, near: 0.1, far: 60 }}
-        style={{ touchAction: 'pan-y' }}
-        gl={{
-          antialias: !isSoftwareGl && !isMobile,
-          powerPreference: 'high-performance',
-          alpha: true,
-        }}
-        onPointerMissed={() => handleHover(null)}
-      >
-        <ConstellationScene
-          reducedMotion={reducedMotion}
-          isSoftwareGl={isSoftwareGl}
-          isMobile={isMobile}
-          isDark={isDark}
-          pointerRef={pointerRef}
-          scroll3DRef={scroll3DRef}
-          hoveredIndex={hoveredIndex}
-          onHover={handleHover}
-          onContextLost={setContextLost}
-        />
-      </Canvas>
+      {webglAvailable ? (
+        <WebGLErrorBoundary fallback={fallbackView} contextName="HeroCanvas">
+          <Canvas
+            dpr={isSoftwareGl ? 1 : [1, 1.5]}
+            camera={{ position: [0, 0, 14.5], fov: 44, near: 0.1, far: 60 }}
+            style={{ touchAction: 'pan-y' }}
+            gl={{
+              antialias: !isSoftwareGl && !isMobile,
+              powerPreference: 'high-performance',
+              alpha: true,
+            }}
+            onCreated={({ gl }) => {
+              if (!gl.getContext()) {
+                console.error('[HeroCanvas] WebGL context creation returned null.');
+                setContextLost(true);
+              }
+            }}
+            onPointerMissed={() => handleHover(null)}
+          >
+            <ConstellationScene
+              reducedMotion={reducedMotion}
+              isSoftwareGl={isSoftwareGl}
+              isMobile={isMobile}
+              isDark={isDark}
+              pointerRef={pointerRef}
+              scroll3DRef={scroll3DRef}
+              hoveredIndex={hoveredIndex}
+              onHover={handleHover}
+              onContextLost={setContextLost}
+            />
+          </Canvas>
+        </WebGLErrorBoundary>
+      ) : (
+        fallbackView
+      )}
 
       {/* Overlay fallback rendered WITHOUT unmounting Canvas so webglcontextrestored can fire */}
-      {contextLost && (
-        <div className="absolute inset-0 z-10 bg-[#050505]/90">
-          <StaticNetworkFallback hoveredIndex={hoveredIndex} onHover={handleHover} />
-        </div>
-      )}
+      {webglAvailable && contextLost && fallbackView}
     </div>
   );
 }
